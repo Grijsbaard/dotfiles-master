@@ -23,7 +23,8 @@ local_prefix="${HOME}/.local"
 local_bin="${local_prefix}/bin"
 local_opt="${local_prefix}/opt"
 download_cache="${HOME}/.cache/dotfiles/downloads"
-dot_files=(zshrc zprofile zpath gitignore tmux.conf)
+# zsh primary; bashrc + profile so Alma/SSH bash login still gets PATH + API keys
+dot_files=(zshrc zprofile zpath gitignore tmux.conf bashrc profile)
 
 # Home paths we may link or replace (relative to $HOME, leading dot kept).
 managed_home_paths=(
@@ -33,6 +34,7 @@ managed_home_paths=(
   .tmux.conf
   .gitignore
   .bashrc
+  .profile
   .vimrc
   .config/nvim
 )
@@ -999,6 +1001,19 @@ phase_keys() {
   fi
 
   write_secrets_file
+
+  # Keys are in the file; this process has them exported, but the user's shell
+  # may still be bash without a sourced profile. Spell out how to pick them up.
+  log "Keys load from ${secrets_file} via ~/.zpath (zsh) or ~/.profile / ~/.bashrc (bash)"
+  log "In this shell now:  source ${secrets_file}"
+  log "Or open a new login shell / run:  exec zsh"
+  if have_cmd grok; then
+    log "Check: grok models   # should say \"You are using XAI_API_KEY\""
+  fi
+  if have_cmd cursor-agent || have_cmd agent; then
+    log "Check: agent models  # lists models when CURSOR_API_KEY is set"
+    log "Note: agent status may still say \"Not logged in\" — that means browser login; API key auth is separate"
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -1009,8 +1024,9 @@ phase_links() {
 
   mkdir -p "${olddir}"
 
+  # Drop legacy vim Pathogen links; bashrc is linked again (Alma bash needs secrets).
   local legacy
-  for legacy in bashrc vimrc vim; do
+  for legacy in vimrc vim; do
     if [[ -L "${HOME}/.${legacy}" ]]; then
       local target
       target="$(readlink "${HOME}/.${legacy}" || true)"
@@ -1213,6 +1229,7 @@ dotfiles_old_name() {
     .tmux.conf) echo tmux.conf ;;
     .gitignore) echo gitignore ;;
     .bashrc) echo bashrc ;;
+    .profile) echo profile ;;
     .vimrc) echo vimrc ;;
     .config/nvim) echo nvim ;;
     *) basename "$1" ;;
@@ -1341,7 +1358,7 @@ phase_revert() {
     # Fall back to ~/dotfiles_old for common names
     if [[ -d "${olddir}" ]]; then
       local name
-      for name in zshrc zprofile zpath tmux.conf gitignore bashrc vimrc nvim; do
+      for name in zshrc zprofile zpath tmux.conf gitignore bashrc profile vimrc nvim; do
         if [[ -e "${olddir}/${name}" || -L "${olddir}/${name}" ]]; then
           local dest
           if [[ "${name}" == "nvim" ]]; then
@@ -1471,6 +1488,7 @@ if [[ "${DO_LINKS}" -eq 1 ]]; then
 fi
 if [[ "${DO_KEYS}" -eq 1 ]]; then
   log "Keys file: ${secrets_file} — refresh with ./setup.sh --keys"
+  log "If grok/agent say not authenticated: source ${secrets_file}   (or exec zsh)"
 fi
 if [[ "${DO_AI}" -eq 1 ]]; then
   log "Try: grok | agent | aider --model xai/grok-4"

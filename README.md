@@ -133,6 +133,8 @@ Already-present binaries are skipped (idempotent).
 | `zshrc` | `~/.zshrc` |
 | `zprofile` | `~/.zprofile` (login PATH after macOS `path_helper`) |
 | `zpath` | `~/.zpath` (shared PATH + secrets) |
+| `bashrc` | `~/.bashrc` (Alma/bash: PATH + secrets) |
+| `profile` | `~/.profile` (bash login shells) |
 | `tmux.conf` | `~/.tmux.conf` |
 | `gitignore` | `~/.gitignore` (+ `core.excludesFile` if unset) |
 | `nvim/` | `~/.config/nvim` |
@@ -143,7 +145,9 @@ Already-present binaries are skipped (idempotent).
 |------|----------|
 | `~/.config/dotfiles/secrets.env` | `export XAI_API_KEY=…` and/or `export CURSOR_API_KEY=…` (mode `600`) |
 
-Sourced automatically by `zshrc`. **Never committed.** Template: `secrets.env.example`.
+Sourced automatically by `~/.zpath` (zsh) and by `~/.profile` / `~/.bashrc` (bash — common on Alma until `chsh -s $(which zsh)`). **Never committed.** Template: `secrets.env.example`.
+
+After `--keys`, either `source ~/.config/dotfiles/secrets.env` in the current shell or open a new login shell. Verify with `grok models` (should print `You are using XAI_API_KEY`) and `agent models`. `agent status` saying “Not logged in” only means no browser session — API-key auth still works.
 
 ### Neovim plugins (`./setup.sh --nvim` / first launch)
 
@@ -219,7 +223,8 @@ If `command not found`: run `exec zsh` (or open a new Terminal tab) so `~/.zprof
 ├── zshrc                 # interactive shell
 ├── zprofile              # login shell PATH (macOS)
 ├── zpath                 # shared PATH + secrets
-├── bashrc                # minimal legacy fallback
+├── bashrc                # Alma/bash: PATH + secrets
+├── profile               # bash login: PATH + secrets
 ├── tmux.conf
 ├── gitignore
 ├── secrets.env.example   # template only — real keys stay in $HOME

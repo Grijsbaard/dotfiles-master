@@ -1044,9 +1044,13 @@ phase_links() {
   link_one "${dir}/nvim" "${HOME}/.config/nvim" "nvim"
 
   # Cheatsheet CLI: dothelp [setup|shell|tmux|nvim|ai]
+  # Lives under scripts/ (not bin/) so a global gitignore "bin" cannot drop it.
   mkdir -p "${local_bin}"
-  if [[ -x "${dir}/bin/dothelp" ]]; then
-    install_symlink "${dir}/bin/dothelp" "${local_bin}/dothelp"
+  if [[ -f "${dir}/scripts/dothelp" ]]; then
+    chmod +x "${dir}/scripts/dothelp"
+    install_symlink "${dir}/scripts/dothelp" "${local_bin}/dothelp"
+  else
+    warn "scripts/dothelp missing — pull latest repo, then re-run ./setup.sh --links"
   fi
 
   if have_cmd git; then
@@ -1204,7 +1208,7 @@ remove_managed_bin() {
     local target
     target="$(readlink "${p}" || true)"
     case "${target}" in
-      "${local_opt}/nvim/"*|"${local_opt}/node/"*|"${local_bin}/cursor-agent"|*/.grok/*|*/cursor-agent/*|*/aider-chat/*|*/uv/tools/aider*|*/bin/dothelp)
+      "${local_opt}/nvim/"*|"${local_opt}/node/"*|"${local_bin}/cursor-agent"|*/.grok/*|*/cursor-agent/*|*/aider-chat/*|*/uv/tools/aider*|*/scripts/dothelp)
         remove_path "${p}"
         return 0
         ;;

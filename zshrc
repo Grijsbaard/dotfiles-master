@@ -176,9 +176,26 @@ if command -v agent >/dev/null 2>&1; then
 fi
 
 # Cheatsheet: `dothelp` / `cheat` [setup|shell|tmux|nvim|ai]
-if command -v dothelp >/dev/null 2>&1; then
-  alias cheat='dothelp'
-fi
+# ~/.local/bin first; else scripts/dothelp next to the linked nvim config.
+_dotfiles_dothelp() {
+  local -a candidates
+  local s repo
+  candidates=("$HOME/.local/bin/dothelp" "$HOME/dotfiles/scripts/dothelp")
+  if [[ -L "$HOME/.config/nvim" ]]; then
+    repo="$(cd "$(dirname "$(readlink "$HOME/.config/nvim")")" && pwd)"
+    candidates+=("$repo/scripts/dothelp")
+  fi
+  for s in "${candidates[@]}"; do
+    [[ -f "$s" ]] || continue
+    [[ -x "$s" ]] || chmod +x "$s" 2>/dev/null || true
+    "$s" "$@"
+    return $?
+  done
+  print -u2 "dothelp: not found — pull latest repo, then: ./setup.sh --links && exec zsh"
+  return 127
+}
+alias dothelp='_dotfiles_dothelp'
+alias cheat='_dotfiles_dothelp'
 
 # Prefer python3 without assuming a fixed path
 if command -v python3 >/dev/null 2>&1; then

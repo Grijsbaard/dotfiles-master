@@ -33,3 +33,27 @@ if command -v nvim >/dev/null 2>&1; then
 elif command -v vim >/dev/null 2>&1; then
   export EDITOR=vim
 fi
+
+# Cheatsheet (same fallbacks as zshrc — Alma often stays on bash)
+dothelp() {
+  local s repo
+  for s in "$HOME/.local/bin/dothelp" "$HOME/dotfiles/scripts/dothelp"; do
+    if [[ -f "$s" ]]; then
+      [[ -x "$s" ]] || chmod +x "$s" 2>/dev/null || true
+      "$s" "$@"
+      return $?
+    fi
+  done
+  if [[ -L "$HOME/.config/nvim" ]]; then
+    repo="$(cd "$(dirname "$(readlink "$HOME/.config/nvim")")" && pwd)"
+    s="${repo}/scripts/dothelp"
+    if [[ -f "$s" ]]; then
+      [[ -x "$s" ]] || chmod +x "$s" 2>/dev/null || true
+      "$s" "$@"
+      return $?
+    fi
+  fi
+  echo "dothelp: not found — pull latest repo, then: ./setup.sh --links" >&2
+  return 127
+}
+alias cheat='dothelp'

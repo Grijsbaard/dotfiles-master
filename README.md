@@ -140,7 +140,7 @@ Already-present binaries are skipped (idempotent).
 | `tmux.conf` | `~/.tmux.conf` |
 | `gitignore` | `~/.gitignore` (+ `core.excludesFile` if unset) |
 | `nvim/` | `~/.config/nvim` |
-| `bin/dothelp` | `~/.local/bin/dothelp` (+ `cheat` alias) |
+| `scripts/dothelp` | `~/.local/bin/dothelp` (+ `cheat` / shell fallback) |
 
 ### Secrets (`./setup.sh --keys`)
 
@@ -224,7 +224,7 @@ If `command not found`: run `exec zsh` (or open a new Terminal tab) so `~/.zprof
 ├── setup.sh              # phased bootstrap
 ├── README.md
 ├── cheatsheet.txt        # commands/shortcuts (source for README + dothelp)
-├── bin/dothelp           # CLI: dothelp [setup|shell|tmux|nvim|ai]
+├── scripts/dothelp       # CLI: dothelp [setup|shell|tmux|nvim|ai]
 ├── zshrc                 # interactive shell
 ├── zprofile              # login shell PATH (macOS)
 ├── zpath                 # shared PATH + secrets

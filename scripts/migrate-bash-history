@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Merge ~/.bash_history into ~/.zsh_history (zsh EXTENDED_HISTORY format).
+#
+# Usage:
+#   migrate-bash-history
+#   migrate-bash-history ~/.bash_history ~/.zsh_history
+#
+# Safe defaults: backs up the zsh file, appends only, skips exact duplicates.
+# Bash entries with "#<epoch>" timestamp lines keep that time; plain lines
+# get the conversion time.
+
+set -euo pipefail
+
+bash_hist="${1:-$HOME/.bash_history}"
+zsh_hist="${2:-${HISTFILE:-$HOME/.zsh_history}}"
+
+die() { printf 'migrate-bash-history: %s\n' "$*" >&2; exit 1; }
+
+[[ -f "${bash_hist}" ]] || die "no bash history at ${bash_hist}"
+[[ -r "${bash_hist}" ]] || die "cannot read ${bash_hist}"
+
+mkdir -p "$(dirname "${zsh_hist}")"
+touch "${zsh_hist}"
+chmod 600 "${zsh_hist}" 2>/dev/null || true
+
+stamp="$(date +%Y%m%d-%H%M%S)"
+backup="${zsh_hist}.bak.${stamp}"
+cp -a "${zsh_hist}" "${backup}"
+printf 'Backed up %s → %s\n' "${zsh_hist}" "${backup}"
+
+# Load existing zsh command bodies for dedupe (strip EXTENDED_HISTORY prefix).
+existing="$(mktemp)"
+trap 'rm -f "${existing}" "${converted}"' EXIT
+awk '
+  /^: [0-9]+:[0-9]+;/ { sub(/^: [0-9]+:[0-9]+;/, ""); print; next }
+  { print }
+' "${zsh_hist}" | sort -u >"${existing}"
+
+converted="$(mktemp)"
+now="$(date +%s)"
+
+awk -v now="${now}" '
+  BEGIN { ts = now }
+  # Bash histtime line
+  /^#[0-9]+$/ {
+    ts = substr($0, 2) + 0
+    next
+  }
+  /^[[:space:]]*$/ { next }
+  {
+    cmd = $0
+    # zsh EXTENDED_HISTORY: ": <start>:<elapsed>;<command>"
+    # elapsed 0 = unknown / imported
+    printf ": %d:0;%s\n", ts, cmd
+    ts = now
+  }
+' "${bash_hist}" >"${converted}"
+
+added=0
+skipped=0
+while IFS= read -r line || [[ -n "${line}" ]]; do
+  [[ -z "${line}" ]] && continue
+  body="${line#*;}"
+  if grep -Fxq -- "${body}" "${existing}" 2>/dev/null; then
+    skipped=$((skipped + 1))
+    continue
+  fi
+  printf '%s\n' "${line}" >>"${zsh_hist}"
+  printf '%s\n' "${body}" >>"${existing}"
+  added=$((added + 1))
+done <"${converted}"
+
+chmod 600 "${zsh_hist}" 2>/dev/null || true
+
+printf 'Imported %s new entries from %s (%s already present, skipped)\n' \
+  "${added}" "${bash_hist}" "${skipped}"
+printf 'Reload zsh history:  exec zsh   (or open a new terminal)\n'
+printf 'List with times:     history\n'

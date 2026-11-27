@@ -182,16 +182,19 @@ _dotfiles_dothelp() {
   local s repo
   candidates=("$HOME/.local/bin/dothelp" "$HOME/dotfiles/scripts/dothelp")
   if [[ -L "$HOME/.config/nvim" ]]; then
-    repo="$(cd "$(dirname "$(readlink "$HOME/.config/nvim")")" && pwd)"
-    candidates+=("$repo/scripts/dothelp")
+    repo="$(cd "$(dirname "$(readlink "$HOME/.config/nvim")")" 2>/dev/null && pwd)"
+    [[ -n "$repo" ]] && candidates+=("$repo/scripts/dothelp")
   fi
+  # Common clone locations on Alma / servers
+  candidates+=("$HOME/src/dotfiles/scripts/dothelp" "$HOME/sandbox/dotfiles-master/scripts/dothelp")
   for s in "${candidates[@]}"; do
     [[ -f "$s" ]] || continue
     [[ -x "$s" ]] || chmod +x "$s" 2>/dev/null || true
     "$s" "$@"
     return $?
   done
-  print -u2 "dothelp: not found — pull latest repo, then: ./setup.sh --links && exec zsh"
+  print -u2 "dothelp: script missing (searched ~/.local/bin, ~/dotfiles, nvim symlink)."
+  print -u2 "  Need scripts/dothelp + cheatsheet.txt in the repo, then: ./setup.sh --links && exec zsh"
   return 127
 }
 alias dothelp='_dotfiles_dothelp'

@@ -1,0 +1,43 @@
+# Shared PATH + secrets for login (.zprofile) and interactive (.zshrc) shells.
+# Keep this free of interactive-only settings (prompt, bindkey, aliases).
+
+case "$(uname -s)" in
+  Darwin) : "${OS:=macos}" ;;
+  Linux)  : "${OS:=linux}" ;;
+  *)      : "${OS:=other}" ;;
+esac
+
+# Prefer per-user bins over grok/Homebrew. Prepend lowest-priority first so the
+# final order is: ~/bin → ~/.local/bin → Python user base → ~/.grok/bin → …
+_dotfiles_prepend_user_paths() {
+  [[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
+  if [[ "$OS" == "macos" ]]; then
+    local _pybin
+    for _pybin in "$HOME"/Library/Python/*/bin(N); do
+      path=("$_pybin" $path)
+    done
+  fi
+  [[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
+  [[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
+}
+_dotfiles_prepend_user_paths
+
+if [[ -x /opt/homebrew/bin/brew ]]; then
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+elif [[ -x /usr/local/bin/brew ]]; then
+  eval "$(/usr/local/bin/brew shellenv)"
+fi
+
+_dotfiles_prepend_user_paths
+unset -f _dotfiles_prepend_user_paths
+
+typeset -U path
+export PATH
+
+# API keys from ./setup.sh --keys  (mode 600; never commit)
+if [[ -f "$HOME/.config/dotfiles/secrets.env" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$HOME/.config/dotfiles/secrets.env"
+  set +a
+fi

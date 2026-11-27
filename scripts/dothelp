@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Print the dotfiles cheatsheet (all contexts, or filter by name).
+# Usage: dothelp [all|setup|shell|tmux|nvim|ai]...
+#        dothelp -l | --list
+#        dothelp -h | --help
+
+set -euo pipefail
+
+resolve_cheatsheet() {
+  local here candidate resolved link
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+  # If this script is a symlink (~/.local/bin/dothelp → <repo>/scripts/dothelp)
+  if [[ -L "${BASH_SOURCE[0]}" ]]; then
+    link="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || true)"
+    if [[ -n "${link}" ]]; then
+      if [[ "${link}" != /* ]]; then
+        link="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/${link}"
+      fi
+      here="$(cd "$(dirname "${link}")" && pwd)"
+    fi
+  fi
+
+  # Repo root via ~/.config/nvim symlink when present
+  local nvim_root=""
+  if [[ -L "${HOME}/.config/nvim" ]]; then
+    nvim_root="$(cd "$(dirname "$(readlink "${HOME}/.config/nvim")")" && pwd)"
+  fi
+
+  for candidate in \
+    "${here}/../cheatsheet.txt" \
+    "${here}/cheatsheet.txt" \
+    "${nvim_root:+${nvim_root}/cheatsheet.txt}" \
+    "${DOTFILES:-}${DOTFILES:+/cheatsheet.txt}" \
+    "${HOME}/dotfiles/cheatsheet.txt"
+  do
+    [[ -n "${candidate}" && -f "${candidate}" ]] || continue
+    resolved="$(cd "$(dirname "${candidate}")" && pwd)/cheatsheet.txt"
+    printf '%s\n' "${resolved}"
+    return 0
+  done
+
+  return 1
+}
+
+usage() {
+  cat <<'EOF'
+Usage: dothelp [context...]
+       dothelp -l | --list
+       dothelp -h | --help
+
+Show commands and shortcuts from the dotfiles cheatsheet.
+
+Contexts:  setup  shell  tmux  nvim  ai
+Default:   all
+
+Examples:
+  dothelp              # everything
+  dothelp nvim         # Neovim only
+  dothelp tmux ai      # several sections
+  dothelp -l           # list context names
+EOF
+}
+
+list_contexts() {
+  local sheet="$1"
+  awk '
+    /^##[[:space:]]+/ {
+      name = $0
+      sub(/^##[[:space:]]+/, "", name)
+      gsub(/[[:space:]]+$/, "", name)
+      if (name != "") print name
+    }
+  ' "${sheet}"
+}
+
+print_section() {
+  local sheet="$1" want="$2"
+  local current="" in=0 printed=0
+  local line keys desc
+
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    # section header
+    if [[ "${line}" =~ ^##[[:space:]]+ ]]; then
+      current="${line#\#\# }"
+      current="$(printf '%s' "${current}" | sed 's/[[:space:]]*$//')"
+      if [[ "${want}" == "all" || "${current}" == "${want}" ]]; then
+        in=1
+        if [[ "${printed}" -eq 1 ]]; then
+          printf '\n'
+        fi
+        printf '%s\n' "${current}"
+        printf '%s\n' "${current}" | sed 's/./-/g'
+        printed=1
+      else
+        in=0
+      fi
+      continue
+    fi
+
+    [[ "${in}" -eq 1 ]] || continue
+    [[ -z "${line}" || "${line}" =~ ^# ]] && continue
+
+    if [[ "${line}" == *"::"* ]]; then
+      keys="${line%%::*}"
+      desc="${line#*::}"
+      keys="$(printf '%s' "${keys}" | sed 's/[[:space:]]*$//;s/^[[:space:]]*//')"
+      desc="$(printf '%s' "${desc}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+      printf '  %-36s  %s\n' "${keys}" "${desc}"
+    else
+      printf '  %s\n' "${line}"
+    fi
+  done < "${sheet}"
+
+  [[ "${printed}" -eq 1 ]]
+}
+
+main() {
+  local sheet
+  if ! sheet="$(resolve_cheatsheet)"; then
+    printf 'dothelp: cheatsheet.txt not found (is the repo linked?)\n' >&2
+    printf '  expected next to bin/dothelp or at ~/dotfiles/cheatsheet.txt\n' >&2
+    exit 1
+  fi
+
+  if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    usage
+    exit 0
+  fi
+
+  if [[ "${1:-}" == "-l" || "${1:-}" == "--list" ]]; then
+    list_contexts "${sheet}"
+    exit 0
+  fi
+
+  local -a contexts=()
+  if [[ "$#" -eq 0 ]]; then
+    contexts=(all)
+  else
+    local arg
+    for arg in "$@"; do
+      case "${arg}" in
+        all|setup|shell|tmux|nvim|ai) contexts+=("${arg}") ;;
+        *)
+          printf 'dothelp: unknown context "%s"\n' "${arg}" >&2
+          printf 'Known: '; list_contexts "${sheet}" | tr '\n' ' '; printf '\n' >&2
+          exit 1
+          ;;
+      esac
+    done
+  fi
+
+  local c any=0
+  for c in "${contexts[@]}"; do
+    if print_section "${sheet}" "${c}"; then
+      any=1
+      [[ "${#contexts[@]}" -gt 1 && "${c}" != "all" ]] && printf '\n'
+    else
+      printf 'dothelp: no section "%s" in %s\n' "${c}" "${sheet}" >&2
+      exit 1
+    fi
+  done
+
+  [[ "${any}" -eq 1 ]]
+}
+
+main "$@"

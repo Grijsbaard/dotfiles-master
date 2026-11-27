@@ -1,0 +1,81 @@
+# Dotfiles cheatsheet — single source for README + `dothelp`
+# Format per entry:  keys :: description
+# Sections: ## <context>   (setup | shell | tmux | nvim | ai)
+# Lines starting with # are comments. Blank lines are ignored.
+
+## setup
+./setup.sh :: Symlinks only (default)
+./setup.sh --packages :: Install deps (macOS ~/.local; Alma dnf + ~/.local nvim)
+./setup.sh --ai :: Install grok, Cursor agent, aider
+./setup.sh --keys :: Prompt / refresh API keys → ~/.config/dotfiles/secrets.env
+./setup.sh --nvim :: Headless Lazy! sync
+./setup.sh --all :: packages → ai → links → keys → nvim
+./setup.sh --backup :: Snapshot home configs only
+./setup.sh --revert :: Restore latest snapshot + remove managed installs
+./setup.sh --help :: Usage
+FORCE_PACKAGES=1 ./setup.sh --packages :: Re-download user-local binaries
+source ~/.config/dotfiles/secrets.env :: Load API keys into current shell
+dothelp :: Show this cheatsheet (all contexts)
+dothelp nvim :: Show one context (also: setup shell tmux ai)
+dothelp -l :: List contexts
+
+## shell
+exec zsh :: Reload shell after bootstrap / key changes
+chsh -s $(command -v zsh) :: Make zsh the login shell (once)
+vi / vim / neovim :: → nvim (aliases)
+ll / la / l :: ls -alF / ls -A / ls -CF
+tmux :: tmux -2 (force 256-color)
+python / pip :: → python3 / pip3
+agent / cursor-agent :: Cursor Agent CLI
+cursor-agent-cli :: Alias → agent
+~/.zshrc.local :: Machine-local overrides (not in git)
+
+## tmux
+prefix :: Ctrl-b (tmux default)
+prefix h/j/k/l :: Select pane left/down/up/right
+Alt-h/j/k/l :: Resize pane (no prefix)
+prefix | :: Split vertical (current path)
+prefix - :: Split horizontal (current path)
+prefix c :: New window (current path)
+prefix [ :: Copy mode (vi keys)
+v (copy-mode) :: Begin selection
+y (copy-mode) :: Yank → clipboard (pbcopy / wl-copy / xclip)
+prefix r :: Reload ~/.tmux.conf
+
+## nvim
+leader :: , (comma)
+,m :: Telescope file browser (was NERDTree)
+Ctrl-p / ,ff :: Find files (was ctrlp)
+,fg :: Live grep (needs ripgrep)
+,fb :: Buffers
+,fh :: Help tags
+,td :: Grep TODO/FIXME/XXX/HACK (was TaskList)
+Ctrl-h/j/k/l :: Window left/down/up/right
+,t :: New tab
+,f / ,F :: Toggle fold / toggle fold recursively
+, Space :: Clear search highlight
+/ :: Very-magic search
+gd / gD / gr :: LSP definition / declaration / references
+K :: LSP hover
+,rn / ,ca :: LSP rename / code action
+[d / ]d :: Prev / next diagnostic
+Ctrl-n / Ctrl-p :: Completion next / prev (insert)
+Ctrl-Space :: Trigger completion
+Enter :: Confirm completion
+Tab / S-Tab :: Next / prev completion (or snippet jump)
+:Lazy sync :: Update plugins
+:Mason :: Language servers UI
+:checkhealth :: Diagnose nvim / plugins
+
+## ai
+grok :: xAI Grok Build TUI
+grok models :: List models (needs XAI_API_KEY in env)
+grok login :: Browser OAuth login
+grok login --device-auth :: Device-code login (SSH / headless)
+grok logout :: Clear cached session
+agent / cursor-agent :: Cursor Agent CLI
+agent models :: List models (needs CURSOR_API_KEY)
+agent status :: Browser-login status (API key auth is separate)
+agent login :: Browser login
+agent logout :: Clear stored login
+aider --model xai/grok-4 :: Aider with Grok (needs XAI_API_KEY)

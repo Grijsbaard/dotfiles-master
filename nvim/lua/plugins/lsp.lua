@@ -6,6 +6,8 @@ return {
   {
     "williamboman/mason.nvim",
     build = ":MasonUpdate",
+    -- Only configure via opts so lazy.nvim calls setup() once.
+    -- A second require("mason").setup() duplicates registry entries in mason.log.
     opts = {
       ui = { border = "rounded" },
     },
@@ -17,8 +19,6 @@ return {
       "williamboman/mason-lspconfig.nvim",
     },
     config = function()
-      require("mason").setup()
-
       local capabilities = vim.lsp.protocol.make_client_capabilities()
       local ok_cmp, cmp_lsp = pcall(require, "cmp_nvim_lsp")
       if ok_cmp then

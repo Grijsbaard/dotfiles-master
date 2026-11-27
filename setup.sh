@@ -483,13 +483,15 @@ phase_ai() {
     log "aider: installing via aider-install"
     python3 -m pip install --user -U aider-install
     prepend_user_python_bins
-    if have_cmd aider-install; then
-      aider-install
-    elif python3 -m aider_install; then
-      :
-    else
-      die "aider-install not found (checked PATH and python3 -m aider_install)"
+    # After --revert the wheel can remain in site-packages while the console
+    # script under ~/Library/Python/*/bin is gone; force-reinstall restores it.
+    if ! have_cmd aider-install; then
+      log "aider-install script missing — force-reinstalling pip package"
+      python3 -m pip install --user -U --force-reinstall --no-cache-dir aider-install
+      prepend_user_python_bins
     fi
+    have_cmd aider-install || die "aider-install not on PATH after pip install"
+    aider-install
     prepend_user_python_bins
     have_cmd aider || [[ -x "${local_bin}/aider" ]] || \
       die "aider-install ran but aider not on PATH — open a new shell or check ~/.local/bin"

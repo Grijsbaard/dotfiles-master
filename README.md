@@ -46,15 +46,40 @@ Or step by step:
 | `--keys` | Prompt for / refresh API keys → `~/.config/dotfiles/secrets.env` |
 | `--nvim` | `nvim --headless '+Lazy! sync' +qa` |
 | `--all` | packages → ai → links → keys → nvim |
+| `--backup` | Snapshot home configs only |
+| `--revert` | Undo bootstrap (restore latest snapshot + remove managed installs) |
+| `--revert DIR` | Same, using a specific backup directory |
 | `--help` | Usage |
 
 | Env var | Effect |
 |---------|--------|
 | `SKIP_PACKAGES=1` | Skip `--packages` even with `--all` |
 | `SKIP_KEYS=1` | Skip key prompts even with `--all` |
+| `SKIP_BACKUP=1` | Do not auto-snapshot before mutating phases |
 | `FORCE_PACKAGES=1` | Re-download macOS user-local binaries even if present |
 
 Re-running is safe: correct symlinks are left alone; conflicts go to `~/dotfiles_old/`.
+
+### Backup & revert
+
+Before any mutating phase (`--packages`, `--ai`, `--links`, `--keys`, `--nvim`, `--all`), `setup.sh` snapshots the current home configs into:
+
+```text
+~/.config/dotfiles/backups/<timestamp>/
+~/.config/dotfiles/backups/latest   → most recent
+```
+
+Each snapshot records `.zshrc`, `.tmux.conf`, `.gitignore`, `.bashrc`, `.vimrc`, `.config/nvim` (symlink target or directory), plus `~/dotfiles_old` if present, and the previous `git core.excludesFile` value.
+
+```bash
+./setup.sh --backup          # snapshot only
+./setup.sh --revert          # restore latest snapshot + remove managed tools
+./setup.sh --revert ~/.config/dotfiles/backups/20261127-120000
+```
+
+**`--revert` removes:** user-local macOS bins (`nvim`/`tmux`/`rg`/`fd`), grok, Cursor agent, aider, Neovim plugin data under `~/.local/share/nvim`, download cache, and `secrets.env`. It restores prior configs from the snapshot (or falls back to `~/dotfiles_old`).
+
+**`--revert` does not:** delete the git clone of this repo, uninstall Alma/RHEL `dnf`/`yum` packages, or touch `~/.zshrc.local`.
 
 ---
 

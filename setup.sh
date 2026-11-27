@@ -7,6 +7,8 @@
 #   ./setup.sh --keys          # prompt / refresh xAI + Cursor API keys
 #   ./setup.sh --nvim          # headless lazy.nvim plugin sync
 #   ./setup.sh --all           # packages → ai → links → keys → nvim
+#   ./setup.sh --backup        # snapshot home configs only
+#   ./setup.sh --revert        # undo bootstrap using latest snapshot
 #   ./setup.sh --help
 
 set -euo pipefail
@@ -15,17 +17,33 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 olddir="${HOME}/dotfiles_old"
 secrets_dir="${HOME}/.config/dotfiles"
 secrets_file="${secrets_dir}/secrets.env"
+backup_root="${secrets_dir}/backups"
+backup_latest="${backup_root}/latest"
 local_prefix="${HOME}/.local"
 local_bin="${local_prefix}/bin"
 local_opt="${local_prefix}/opt"
 download_cache="${HOME}/.cache/dotfiles/downloads"
 dot_files=(zshrc gitignore tmux.conf)
 
+# Home paths we may link or replace (relative to $HOME, leading dot kept).
+managed_home_paths=(
+  .zshrc
+  .tmux.conf
+  .gitignore
+  .bashrc
+  .vimrc
+  .config/nvim
+)
+
 DO_LINKS=0
 DO_PACKAGES=0
 DO_AI=0
 DO_KEYS=0
 DO_NVIM=0
+DO_BACKUP=0
+DO_REVERT=0
+REVERT_FROM=""
+BACKUP_TAKEN=0
 
 usage() {
   cat <<'EOF'
@@ -37,15 +55,25 @@ Phased bootstrap for macOS and Alma Linux (RHEL-like).
   ./setup.sh --keys          prompt for / refresh xAI + Cursor API keys
   ./setup.sh --nvim          headless lazy.nvim plugin sync
   ./setup.sh --all           packages → ai → links → keys → nvim
+  ./setup.sh --backup        snapshot home configs (also runs automatically
+                             before any mutating phase)
+  ./setup.sh --revert        remove managed installs + restore latest snapshot
+  ./setup.sh --revert DIR    restore from a specific backup directory
   ./setup.sh --help
 
 Environment:
   SKIP_PACKAGES=1            skip packages even with --all
   SKIP_KEYS=1                skip key prompts even with --all
+  SKIP_BACKUP=1              do not auto-snapshot before mutating phases
   FORCE_PACKAGES=1           re-download macOS user-local binaries
   XAI_API_KEY / CURSOR_API_KEY
                              if already set in the environment, --keys
                              offers to keep them (Enter) or replace
+
+Backups live in ~/.config/dotfiles/backups/<timestamp>/
+(latest → ~/.config/dotfiles/backups/latest).
+
+--revert does NOT remove Alma/RHEL packages installed via dnf/yum.
 EOF
 }
 
@@ -641,6 +669,307 @@ nudge_shell() {
 }
 
 # ---------------------------------------------------------------------------
+# Backup / revert
+# ---------------------------------------------------------------------------
+snapshot_one() {
+  # Copy $HOME/$1 into $2/home/$1. Symlinks are recorded as target files only
+  # (avoids copying through ~/.config/nvim → this repo).
+  local rel="$1" dest_root="$2"
+  local src="${HOME}/${rel}"
+  local dest="${dest_root}/home/${rel}"
+  [[ -e "${src}" || -L "${src}" ]] || return 0
+  mkdir -p "$(dirname "${dest}")"
+  if [[ -L "${src}" ]]; then
+    readlink "${src}" >"${dest}.symlink-target"
+    log "Snapshot ${rel} (symlink → $(cat "${dest}.symlink-target"))"
+    return 0
+  fi
+  if [[ -d "${src}" ]]; then
+    mkdir -p "${dest}"
+    if have_cmd rsync; then
+      rsync -a --delete "${src}/" "${dest}/"
+    else
+      cp -a "${src}/." "${dest}/"
+    fi
+  else
+    cp -a "${src}" "${dest}"
+  fi
+  log "Snapshot ${rel}"
+}
+
+phase_backup() {
+  log "Phase: backup home configs"
+  mkdir -p "${backup_root}"
+  local stamp dest
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  dest="${backup_root}/${stamp}"
+  mkdir -p "${dest}/home"
+
+  local rel
+  for rel in "${managed_home_paths[@]}"; do
+    snapshot_one "${rel}" "${dest}"
+  done
+
+  # Also keep whatever is already in ~/dotfiles_old (prior per-file backups).
+  if [[ -d "${olddir}" ]]; then
+    mkdir -p "${dest}/dotfiles_old"
+    rsync -a "${olddir}/" "${dest}/dotfiles_old/" 2>/dev/null || cp -a "${olddir}/." "${dest}/dotfiles_old/"
+    log "Snapshot ~/dotfiles_old"
+  fi
+
+  {
+    echo "timestamp=${stamp}"
+    echo "repo=${dir}"
+    echo "host=$(hostname 2>/dev/null || true)"
+    echo "user=${USER:-}"
+    echo "os=$(detect_os)"
+    if have_cmd git; then
+      echo "git_excludesFile=$(git config --global --get core.excludesFile || true)"
+    fi
+  } >"${dest}/meta.txt"
+
+  ln -sfn "${dest}" "${backup_latest}"
+  log "Backup written → ${dest}"
+  log "Latest pointer → ${backup_latest}"
+  BACKUP_TAKEN=1
+}
+
+remove_managed_symlink() {
+  local link="$1"
+  [[ -L "${link}" ]] || return 0
+  local target
+  target="$(readlink "${link}" || true)"
+  case "${target}" in
+    "${dir}"/*|*/dotfiles/*|*/dotfiles-master/*)
+      rm -f "${link}"
+      log "Removed symlink ${link} → ${target}"
+      ;;
+  esac
+}
+
+remove_path() {
+  local p="$1"
+  if [[ -e "${p}" || -L "${p}" ]]; then
+    rm -rf "${p}"
+    log "Removed ${p}"
+  fi
+}
+
+# Remove a ~/.local/bin entry only if it looks like one we installed.
+remove_managed_bin() {
+  local name="$1"
+  local p="${local_bin}/${name}"
+  [[ -e "${p}" || -L "${p}" ]] || return 0
+  if [[ -L "${p}" ]]; then
+    local target
+    target="$(readlink "${p}" || true)"
+    case "${target}" in
+      "${local_opt}/nvim/"*|"${local_bin}/cursor-agent"|*/.grok/*|*/cursor-agent/*|*/aider-chat/*|*/uv/tools/aider*)
+        remove_path "${p}"
+        return 0
+        ;;
+    esac
+  fi
+  case "${name}" in
+    nvim|tmux|rg|fd|grok|agent|cursor-agent|aider)
+      # Regular files from our tarball installs (tmux/rg/fd) or leftover links
+      remove_path "${p}"
+      ;;
+  esac
+}
+
+is_our_dotfiles_target() {
+  local target="$1"
+  case "${target}" in
+    "${dir}"/*|*/dotfiles/*|*/dotfiles-master/*) return 0 ;;
+  esac
+  return 1
+}
+
+# Map managed relative path → name under ~/dotfiles_old
+dotfiles_old_name() {
+  case "$1" in
+    .zshrc) echo zshrc ;;
+    .tmux.conf) echo tmux.conf ;;
+    .gitignore) echo gitignore ;;
+    .bashrc) echo bashrc ;;
+    .vimrc) echo vimrc ;;
+    .config/nvim) echo nvim ;;
+    *) basename "$1" ;;
+  esac
+}
+
+restore_one_from_backup() {
+  local rel="$1" backup_dir="$2"
+  local dest="${HOME}/${rel}"
+  local snap="${backup_dir}/home/${rel}"
+  local link_target_file="${snap}.symlink-target"
+  local old_name old_snap
+
+  old_name="$(dotfiles_old_name "${rel}")"
+  old_snap="${backup_dir}/dotfiles_old/${old_name}"
+
+  # Always drop our current symlink first.
+  if [[ -L "${dest}" ]]; then
+    remove_managed_symlink "${dest}"
+  fi
+
+  # Snapshot recorded a symlink.
+  if [[ -f "${link_target_file}" ]]; then
+    local target
+    target="$(cat "${link_target_file}")"
+    if is_our_dotfiles_target "${target}"; then
+      # Backup was taken while already linked to this repo — that is not a
+      # pre-bootstrap original. Prefer ~/dotfiles_old from the snapshot.
+      if [[ -e "${old_snap}" || -L "${old_snap}" ]]; then
+        mkdir -p "$(dirname "${dest}")"
+        [[ -e "${dest}" || -L "${dest}" ]] && rm -rf "${dest}"
+        cp -a "${old_snap}" "${dest}"
+        log "Restored ${dest} from snapshot dotfiles_old/${old_name}"
+        return 0
+      fi
+      log "Left ${dest} absent (snapshot only had our symlink)"
+      return 0
+    fi
+    mkdir -p "$(dirname "${dest}")"
+    [[ -e "${dest}" || -L "${dest}" ]] && rm -rf "${dest}"
+    ln -s "${target}" "${dest}"
+    log "Restored symlink ${dest} → ${target}"
+    return 0
+  fi
+
+  # Snapshot recorded a real file/directory (true pre-bootstrap state).
+  if [[ -e "${snap}" || -L "${snap}" ]]; then
+    mkdir -p "$(dirname "${dest}")"
+    [[ -e "${dest}" || -L "${dest}" ]] && rm -rf "${dest}"
+    cp -a "${snap}" "${dest}"
+    log "Restored ${dest}"
+    return 0
+  fi
+
+  # Nothing in snapshot home/ — try dotfiles_old, else leave absent.
+  if [[ -e "${old_snap}" || -L "${old_snap}" ]]; then
+    mkdir -p "$(dirname "${dest}")"
+    [[ -e "${dest}" || -L "${dest}" ]] && rm -rf "${dest}"
+    cp -a "${old_snap}" "${dest}"
+    log "Restored ${dest} from snapshot dotfiles_old/${old_name}"
+  fi
+}
+
+phase_revert() {
+  local backup_dir="${1:-}"
+  log "Phase: revert"
+
+  if [[ -z "${backup_dir}" ]]; then
+    if [[ -L "${backup_latest}" || -d "${backup_latest}" ]]; then
+      backup_dir="$(readlink "${backup_latest}" 2>/dev/null || true)"
+      [[ -n "${backup_dir}" && -d "${backup_dir}" ]] || backup_dir="${backup_latest}"
+    fi
+  fi
+
+  if [[ -n "${backup_dir}" && -d "${backup_dir}" ]]; then
+    log "Using backup: ${backup_dir}"
+  else
+    warn "No snapshot under ${backup_root} — will still remove managed installs/symlinks"
+    warn "Prior per-file copies (if any) are in ${olddir}"
+    backup_dir=""
+  fi
+
+  # --- remove tools we install (user-local; never dnf erase) ---------------
+  local b
+  for b in nvim tmux rg fd grok agent cursor-agent aider; do
+    remove_managed_bin "${b}"
+  done
+  remove_path "${local_opt}/nvim"
+  remove_path "${HOME}/.grok"
+  remove_path "${local_prefix}/share/cursor-agent"
+  remove_path "${local_prefix}/share/nvim"
+  remove_path "${local_prefix}/share/uv/tools/aider-chat"
+  remove_path "${HOME}/.cache/dotfiles"
+  remove_path "${secrets_file}"
+
+  # Alma helper link
+  if [[ -L "${HOME}/bin/fd" ]]; then
+    local fd_target
+    fd_target="$(readlink "${HOME}/bin/fd" || true)"
+    if [[ "${fd_target}" == *fdfind* ]]; then
+      remove_path "${HOME}/bin/fd"
+    fi
+  fi
+
+  # macOS pip user scripts we pulled in for aider-install / uv
+  local pybin
+  shopt -s nullglob
+  for pybin in "${HOME}/Library/Python/"*/bin; do
+    [[ -d "${pybin}" ]] || continue
+    remove_path "${pybin}/aider-install"
+    # leave uv/uvx if user may share them — only remove if next to aider-install install
+  done
+  shopt -u nullglob
+
+  # --- restore or drop managed home configs --------------------------------
+  local rel
+  if [[ -n "${backup_dir}" ]]; then
+    for rel in "${managed_home_paths[@]}"; do
+      restore_one_from_backup "${rel}" "${backup_dir}"
+    done
+  else
+    for rel in "${managed_home_paths[@]}"; do
+      remove_managed_symlink "${HOME}/${rel}"
+    done
+    # Fall back to ~/dotfiles_old for common names
+    if [[ -d "${olddir}" ]]; then
+      local name
+      for name in zshrc tmux.conf gitignore bashrc vimrc nvim; do
+        if [[ -e "${olddir}/${name}" || -L "${olddir}/${name}" ]]; then
+          local dest
+          if [[ "${name}" == "nvim" ]]; then
+            dest="${HOME}/.config/nvim"
+          else
+            dest="${HOME}/.${name}"
+          fi
+          if [[ ! -e "${dest}" && ! -L "${dest}" ]]; then
+            mkdir -p "$(dirname "${dest}")"
+            cp -a "${olddir}/${name}" "${dest}"
+            log "Restored ${dest} from ${olddir}/${name}"
+          fi
+        fi
+      done
+    fi
+  fi
+
+  # git excludesFile: only unset if it points at our ~/.gitignore and backup says it was empty
+  if have_cmd git; then
+    local current
+    current="$(git config --global --get core.excludesFile || true)"
+    if [[ "${current}" == "${HOME}/.gitignore" ]]; then
+      local prev=""
+      if [[ -n "${backup_dir}" && -f "${backup_dir}/meta.txt" ]]; then
+        prev="$(sed -n 's/^git_excludesFile=//p' "${backup_dir}/meta.txt" | head -1)"
+      fi
+      if [[ -z "${prev}" ]]; then
+        git config --global --unset-all core.excludesFile 2>/dev/null || true
+        log "Unset git core.excludesFile"
+      fi
+    fi
+  fi
+
+  log "Revert finished. Open a new shell (exec zsh -l) to refresh PATH."
+  log "Note: Alma/RHEL dnf packages (tmux/neovim/…) were left installed."
+  log "The git clone of this repo was not deleted."
+}
+
+maybe_auto_backup() {
+  [[ "${SKIP_BACKUP:-0}" == "1" ]] && return 0
+  [[ "${BACKUP_TAKEN}" -eq 1 ]] && return 0
+  # Only snapshot when we are about to mutate the environment.
+  if [[ "${DO_PACKAGES}" -eq 1 || "${DO_AI}" -eq 1 || "${DO_LINKS}" -eq 1 \
+     || "${DO_KEYS}" -eq 1 || "${DO_NVIM}" -eq 1 || "${DO_BACKUP}" -eq 1 ]]; then
+    phase_backup
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 if [[ $# -eq 0 ]]; then
@@ -653,6 +982,14 @@ else
       --ai)       DO_AI=1 ;;
       --keys)     DO_KEYS=1 ;;
       --nvim)     DO_NVIM=1 ;;
+      --backup)   DO_BACKUP=1 ;;
+      --revert)
+        DO_REVERT=1
+        if [[ $# -ge 2 && "$2" != -* ]]; then
+          REVERT_FROM="$2"
+          shift
+        fi
+        ;;
       --all)
         DO_PACKAGES=1
         DO_AI=1
@@ -682,6 +1019,22 @@ log "Repo: ${dir}"
 mkdir -p "${local_bin}"
 export PATH="${local_bin}:${PATH}"
 
+# Revert is exclusive — do not mix with install phases.
+if [[ "${DO_REVERT}" -eq 1 ]]; then
+  phase_revert "${REVERT_FROM}"
+  log "Done."
+  exit 0
+fi
+
+# Snapshot before mutating (and when --backup alone).
+maybe_auto_backup
+if [[ "${DO_BACKUP}" -eq 1 \
+   && "${DO_PACKAGES}" -eq 0 && "${DO_AI}" -eq 0 && "${DO_LINKS}" -eq 0 \
+   && "${DO_KEYS}" -eq 0 && "${DO_NVIM}" -eq 0 ]]; then
+  log "Done."
+  exit 0
+fi
+
 # Order: packages → ai → links → keys → nvim
 [[ "${DO_PACKAGES}" -eq 1 ]] && phase_packages "${OS}"
 [[ "${DO_AI}" -eq 1 ]]       && phase_ai
@@ -700,6 +1053,9 @@ if [[ "${DO_KEYS}" -eq 1 ]]; then
 fi
 if [[ "${DO_AI}" -eq 1 ]]; then
   log "Try: grok | agent | aider --model xai/grok-4"
+fi
+if [[ "${BACKUP_TAKEN}" -eq 1 ]]; then
+  log "Pre-bootstrap backup: ${backup_latest}  |  undo: ./setup.sh --revert"
 fi
 if [[ "${DO_NVIM}" -eq 0 && "${DO_LINKS}" -eq 1 && "${DO_AI}" -eq 0 ]]; then
   log "Next: ./setup.sh --ai && ./setup.sh --keys && ./setup.sh --nvim"

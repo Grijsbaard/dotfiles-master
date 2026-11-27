@@ -357,10 +357,85 @@ phase_packages() {
 # ---------------------------------------------------------------------------
 # Phase: AI CLIs (grok, Cursor agent, aider)
 # ---------------------------------------------------------------------------
+# macOS `pip install --user` puts scripts in ~/Library/Python/*/bin, not
+# always ~/.local/bin. Prepend both for this process.
+prepend_user_python_bins() {
+  local d
+  shopt -s nullglob
+  for d in "${HOME}/Library/Python/"*/bin; do
+    PATH="${d}:${PATH}"
+  done
+  shopt -u nullglob
+  PATH="${local_bin}:${PATH}"
+  export PATH
+}
+
+# True if Cursor Agent CLI is present (not grok's identically named `agent`).
+have_cursor_agent() {
+  if [[ -x "${local_bin}/cursor-agent" ]] || have_cmd cursor-agent; then
+    return 0
+  fi
+  local agent_path=""
+  agent_path="$(command -v agent 2>/dev/null || true)"
+  [[ -n "${agent_path}" ]] || return 1
+  # Grok ships ~/.grok/bin/agent and often overwrites ~/.local/bin/agent
+  case "${agent_path}" in
+    */.grok/*) return 1 ;;
+  esac
+  if [[ -L "${agent_path}" ]]; then
+    local target
+    target="$(readlink "${agent_path}" 2>/dev/null || true)"
+    case "${target}" in
+      */.grok/*|*grok*) return 1 ;;
+    esac
+  fi
+  return 0
+}
+
+# Grok's installer symlinks ~/.local/bin/agent → grok. Prefer Cursor there;
+# grok remains available as `grok`.
+restore_cursor_agent_link() {
+  local cursor_bin=""
+  if [[ -x "${local_bin}/cursor-agent" ]]; then
+    cursor_bin="${local_bin}/cursor-agent"
+  elif have_cmd cursor-agent; then
+    cursor_bin="$(command -v cursor-agent)"
+  else
+    return 0
+  fi
+  local agent_link="${local_bin}/agent"
+  if [[ -L "${agent_link}" ]]; then
+    local target
+    target="$(readlink "${agent_link}" 2>/dev/null || true)"
+    case "${target}" in
+      */.grok/*|*grok*)
+        ln -sfn "${cursor_bin}" "${agent_link}"
+        log "Restored ${agent_link} → Cursor (grok left as ~/.local/bin/grok)"
+        ;;
+    esac
+  elif [[ ! -e "${agent_link}" ]]; then
+    ln -sfn "${cursor_bin}" "${agent_link}"
+    log "Linked ${agent_link} → Cursor"
+  fi
+}
+
 phase_ai() {
   log "Phase: AI tools (grok, Cursor agent, aider)"
   have_cmd curl || die "curl is required"
   have_cmd git || die "git is required"
+  ensure_local_dirs
+  prepend_user_python_bins
+
+  # --- Cursor Agent CLI first (`agent` / `cursor-agent`) --------------------
+  # Install before grok: both claim the name `agent`.
+  if have_cursor_agent; then
+    log "Cursor agent: already installed"
+  else
+    log "Cursor agent: installing via https://cursor.com/install"
+    curl -fsS https://cursor.com/install | bash
+    prepend_user_python_bins
+    have_cursor_agent || die "Cursor agent install finished but cursor-agent not on PATH"
+  fi
 
   # --- grok (xAI CLI) -------------------------------------------------------
   if have_cmd grok || [[ -x "${HOME}/.grok/bin/grok" ]]; then
@@ -368,35 +443,33 @@ phase_ai() {
   else
     log "grok: installing via https://x.ai/cli/install.sh"
     curl -fsSL https://x.ai/cli/install.sh | bash
+    prepend_user_python_bins
   fi
-
-  # --- Cursor Agent CLI (`agent` / `cursor-agent`) --------------------------
-  if have_cmd agent || have_cmd cursor-agent || [[ -x "${HOME}/.local/bin/agent" ]]; then
-    log "Cursor agent: already installed"
-  else
-    log "Cursor agent: installing via https://cursor.com/install"
-    curl -fsS https://cursor.com/install | bash
-  fi
+  restore_cursor_agent_link
 
   # --- aider ----------------------------------------------------------------
-  if have_cmd aider || [[ -x "${HOME}/.local/bin/aider" ]]; then
+  if have_cmd aider || [[ -x "${local_bin}/aider" ]]; then
     log "aider: already installed"
   else
     have_cmd python3 || die "python3 is required for aider — run ./setup.sh --packages"
     log "aider: installing via aider-install"
     python3 -m pip install --user -U aider-install
-    # Ensure user pip scripts are visible for this session
-    export PATH="${HOME}/.local/bin:${PATH}"
+    prepend_user_python_bins
     if have_cmd aider-install; then
       aider-install
+    elif python3 -m aider_install; then
+      :
     else
-      python3 -m aider_install 2>/dev/null || "${HOME}/.local/bin/aider-install"
+      die "aider-install not found (checked PATH and python3 -m aider_install)"
     fi
+    prepend_user_python_bins
+    have_cmd aider || [[ -x "${local_bin}/aider" ]] || \
+      die "aider-install ran but aider not on PATH — open a new shell or check ~/.local/bin"
   fi
 
   log "AI tools phase finished"
-  log "  grok          → ~/.grok/bin (also on PATH via zshrc)"
-  log "  agent         → ~/.local/bin/agent  (Cursor Agent CLI)"
+  log "  grok          → ~/.grok/bin + ~/.local/bin/grok"
+  log "  agent         → Cursor Agent CLI (cursor-agent); grok is invoked as grok"
   log "  cursor-agent  → ~/.local/bin/cursor-agent"
   log "  aider         → ~/.local/bin/aider"
 }

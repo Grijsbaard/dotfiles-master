@@ -19,6 +19,13 @@ esac
 [[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
 [[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
 [[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
+# macOS Apple CLT python: pip --user scripts land here
+if [[ "$OS" == "macos" ]]; then
+  for _pybin in "$HOME"/Library/Python/*/bin(N); do
+    path=("$_pybin" $path)
+  done
+  unset _pybin
+fi
 
 if [[ -x /opt/homebrew/bin/brew ]]; then
   eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -29,6 +36,12 @@ fi
 [[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
 [[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
 [[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
+if [[ "$OS" == "macos" ]]; then
+  for _pybin in "$HOME"/Library/Python/*/bin(N); do
+    path=("$_pybin" $path)
+  done
+  unset _pybin
+fi
 
 typeset -U path
 export PATH

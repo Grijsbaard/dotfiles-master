@@ -79,11 +79,15 @@ macOS downloads are cached in `~/.cache/dotfiles/downloads`. Re-run with `FORCE_
 
 | Tool | Install method | Binary location | Auth |
 |------|----------------|-----------------|------|
-| **grok** (xAI Grok Build CLI) | `curl -fsSL https://x.ai/cli/install.sh \| bash` | `~/.grok/bin/grok` | `XAI_API_KEY` or `grok login` |
-| **Cursor Agent CLI** | `curl -fsS https://cursor.com/install \| bash` | `~/.local/bin/agent` (+ `cursor-agent`) | `CURSOR_API_KEY` or `agent login` |
-| **aider** | `pip install aider-install` → `aider-install` | `~/.local/bin/aider` | `XAI_API_KEY` for `xai/*` models |
+| **Cursor Agent CLI** | `curl -fsS https://cursor.com/install \| bash` | `~/.local/bin/cursor-agent` (+ `agent`) | `CURSOR_API_KEY` or `agent login` |
+| **grok** (xAI Grok Build CLI) | `curl -fsSL https://x.ai/cli/install.sh \| bash` | `~/.grok/bin/grok` (+ `~/.local/bin/grok`) | `XAI_API_KEY` or `grok login` |
+| **aider** | `pip install --user aider-install` → `aider-install` | `~/.local/bin/aider` | `XAI_API_KEY` for `xai/*` models |
 
 Already-present binaries are skipped (idempotent).
+
+**Name clash:** both Cursor and grok ship a binary called `agent`. `--ai` installs **Cursor first**, then grok, then points `~/.local/bin/agent` back at Cursor. Use `grok` for xAI and `agent` / `cursor-agent` for Cursor.
+
+**macOS pip path:** Apple CLT Python puts `aider-install` under `~/Library/Python/*/bin`; `setup.sh` and `zshrc` put that on `PATH`.
 
 ### Symlinks (`./setup.sh` / `--links`)
 

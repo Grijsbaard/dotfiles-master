@@ -1,5 +1,6 @@
 # ~/.zshrc — interactive zsh for macOS and Alma Linux
-# PATH/secrets: ~/.zpath (also sourced from ~/.zprofile for login shells)
+# Prefer ~/.zpath (shared with ~/.zprofile). Inline fallback if zpath is missing
+# so a partial deploy cannot leave ~/.local/bin off PATH.
 
 # ---------------------------------------------------------------------------
 # OS detection
@@ -10,8 +11,39 @@ case "$(uname -s)" in
   *)      OS=other ;;
 esac
 
-# PATH + secrets (needed again for non-login interactive shells)
-[[ -f "$HOME/.zpath" ]] && source "$HOME/.zpath"
+# PATH + secrets
+if [[ -f "$HOME/.zpath" ]]; then
+  source "$HOME/.zpath"
+else
+  # Fallback — keep in sync with zpath
+  _dotfiles_prepend_user_paths() {
+    [[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
+    if [[ "$OS" == "macos" ]]; then
+      local _pybin
+      for _pybin in "$HOME"/Library/Python/*/bin(N); do
+        path=("$_pybin" $path)
+      done
+    fi
+    [[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
+    [[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
+  }
+  _dotfiles_prepend_user_paths
+  if [[ -x /opt/homebrew/bin/brew ]]; then
+    eval "$(/opt/homebrew/bin/brew shellenv)"
+  elif [[ -x /usr/local/bin/brew ]]; then
+    eval "$(/usr/local/bin/brew shellenv)"
+  fi
+  _dotfiles_prepend_user_paths
+  unset -f _dotfiles_prepend_user_paths
+  typeset -U path
+  export PATH
+  if [[ -f "$HOME/.config/dotfiles/secrets.env" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$HOME/.config/dotfiles/secrets.env"
+    set +a
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # Interactive only past this point

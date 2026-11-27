@@ -1,0 +1,10 @@
+bin
+.metadata
+*~
+*.swp
+*.swo
+*.un~
+.DS_Store
+nvim/.luarc.json
+secrets.env
+**/secrets.env

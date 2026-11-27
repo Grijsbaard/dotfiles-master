@@ -11,13 +11,19 @@ return {
       "nvim-tree/nvim-web-devicons",
       {
         "nvim-telescope/telescope-file-browser.nvim",
-        dependencies = { "nvim-telescope/telescope.nvim", "nvim-lua/plenary.nvim" },
+        dependencies = {
+          "nvim-telescope/telescope.nvim",
+          "nvim-lua/plenary.nvim",
+          "nvim-tree/nvim-web-devicons",
+        },
       },
       {
         "nvim-telescope/telescope-fzf-native.nvim",
         build = "make",
         cond = function()
+          -- Needs a C toolchain (Alma: dnf install make gcc via --packages)
           return vim.fn.executable("make") == 1
+            and (vim.fn.executable("cc") == 1 or vim.fn.executable("gcc") == 1)
         end,
       },
     },
@@ -86,6 +92,7 @@ return {
 
       telescope.setup({
         defaults = {
+          color_devicons = true,
           mappings = {
             i = {
               ["<C-j>"] = actions.move_selection_next,
@@ -98,6 +105,9 @@ return {
           file_browser = {
             hijack_netrw = true,
             grouped = true,
+            disable_devicons = false,
+            -- Nerd Font folder glyph (requires JetBrainsMono Nerd Font from --packages)
+            dir_icon = "󰉋",
           },
         },
       })

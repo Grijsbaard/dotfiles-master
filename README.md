@@ -77,7 +77,7 @@ Each snapshot records `.zshrc`, `.tmux.conf`, `.gitignore`, `.bashrc`, `.vimrc`,
 ./setup.sh --revert ~/.config/dotfiles/backups/20261127-120000
 ```
 
-**`--revert` removes:** user-local macOS bins (`nvim`/`tmux`/`rg`/`fd`), grok, Cursor agent, aider, Neovim plugin data under `~/.local/share/nvim`, download cache, and `secrets.env`. It restores prior configs from the snapshot (or falls back to `~/dotfiles_old`).
+**`--revert` removes:** user-local macOS bins (`nvim`/`tmux`/`rg`/`fd`/`node`/`npm`), grok, Cursor agent, aider, Neovim plugin data under `~/.local/share/nvim`, download cache, and `secrets.env`. It restores prior configs from the snapshot (or falls back to `~/dotfiles_old`).
 
 **`--revert` does not:** delete the git clone of this repo, uninstall Alma/RHEL `dnf`/`yum` packages, or touch `~/.zshrc.local`.
 
@@ -91,14 +91,26 @@ Each snapshot records `.zshrc`, `.tmux.conf`, `.gitignore`, `.bashrc`, `.vimrc`,
 
 | Tool | macOS | Alma / RHEL | Why |
 |------|-------|-------------|-----|
-| Neovim | GitHub `stable` → `~/.local/opt/nvim` + `~/.local/bin/nvim` | `neovim` | Editor |
+| Neovim | GitHub `stable` → `~/.local/opt/nvim` + `~/.local/bin/nvim` | same GitHub tarball → `~/.local` (not dnf; Alma’s package is often too old) | Editor |
 | tmux | [tmux-builds](https://github.com/tmux/tmux-builds) → `~/.local/bin/tmux` | `tmux` | Multiplexer |
 | ripgrep | GitHub release → `~/.local/bin/rg` | `ripgrep` | Telescope live grep |
 | fd | GitHub release → `~/.local/bin/fd` | `fd-find` → `~/bin/fd` | Telescope find |
+| Node.js / npm | Official LTS → `~/.local/opt/node` + `node`/`npm`/`npx` | `nodejs`, `npm` | Mason needs `npm` for **pyright** + **bashls** |
+| make / gcc | Xcode CLT | `make`, `gcc` | `telescope-fzf-native` compile |
+| JetBrainsMono Nerd Font | `~/Library/Fonts` | `~/.local/share/fonts` | Telescope / file-browser icons (`nvim-web-devicons`) |
 | zsh | system (`/bin/zsh`) | `zsh` | Shell |
 | git / curl / python3 | system (Xcode CLT) | `git`, `curl`, `python3`, `python3-pip` | installers + aider |
 
-macOS downloads are cached in `~/.cache/dotfiles/downloads`. Re-run with `FORCE_PACKAGES=1 ./setup.sh --packages` to refresh.
+**Icons:** after `--packages`, set your terminal profile font to **JetBrainsMono Nerd Font** (Terminal.app → Settings → Profiles → Font; iTerm2 → Profiles → Text). Without a Nerd Font, file-browser glyphs show as blank boxes.
+
+Downloads are cached in `~/.cache/dotfiles/downloads`. Re-run with `FORCE_PACKAGES=1 ./setup.sh --packages` to refresh user-local binaries (including Alma’s GitHub neovim).
+
+If a previous Alma bootstrap segfaulted during `--nvim`, wipe the half-installed plugin tree and re-sync after upgrading nvim:
+
+```bash
+rm -rf ~/.local/share/nvim/lazy ~/.local/state/nvim/lazy
+./setup.sh --packages --nvim
+```
 
 ### AI tools (`./setup.sh --ai`)
 
@@ -143,7 +155,7 @@ Managed by **lazy.nvim** under `~/.local/share/nvim/lazy/` (not git submodules):
 - vim-airline  
 - vim-solidity  
 
-Language servers download via **Mason** on first LSP use (`:Mason`).
+Language servers download via **Mason** on first LSP use (`:Mason`). **pyright** and **bash-language-server** require `npm` on `PATH` (installed by `--packages`). `lua-language-server` is a binary and does not need Node.
 
 ---
 

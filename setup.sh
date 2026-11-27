@@ -52,7 +52,7 @@ usage() {
 Phased bootstrap for macOS and Alma Linux (RHEL-like).
 
   ./setup.sh                 links only (default, idempotent)
-  ./setup.sh --packages      install deps (macOS: ~/.local bins; Alma: dnf)
+  ./setup.sh --packages      deps (macOS/Alma: ~/.local nvim; Alma also dnf)
   ./setup.sh --ai            install grok, Cursor agent CLI, aider
   ./setup.sh --keys          prompt for / refresh xAI + Cursor API keys
   ./setup.sh --nvim          headless lazy.nvim plugin sync
@@ -67,7 +67,7 @@ Environment:
   SKIP_PACKAGES=1            skip packages even with --all
   SKIP_KEYS=1                skip key prompts even with --all
   SKIP_BACKUP=1              do not auto-snapshot before mutating phases
-  FORCE_PACKAGES=1           re-download macOS user-local binaries
+  FORCE_PACKAGES=1           re-download user-local binaries (nvim, …)
   XAI_API_KEY / CURSOR_API_KEY
                              if already set in the environment, --keys
                              offers to keep them (Enter) or replace
@@ -291,6 +291,37 @@ install_nvim_macos() {
   rm -rf "${stage}"
 }
 
+# Official Linux tarball → ~/.local (Alma dnf neovim is often too old for Lazy/Mason).
+install_nvim_linux() {
+  if local_bin_ready nvim; then
+    log "nvim: ${local_bin}/nvim already present"
+    return 0
+  fi
+  local arch
+  arch="$(cpu_arch)"
+  local asset="nvim-linux-${arch}.tar.gz"
+  local url="https://github.com/neovim/neovim/releases/download/stable/${asset}"
+  local archive="${download_cache}/${asset}"
+  local stage="${download_cache}/nvim-extract"
+
+  download_file "${url}" "${archive}"
+  rm -rf "${stage}"
+  mkdir -p "${stage}"
+  tar -xzf "${archive}" -C "${stage}"
+
+  local extracted
+  extracted="$(find "${stage}" -maxdepth 1 -type d -name 'nvim-linux-*' | head -n1 || true)"
+  [[ -n "${extracted}" ]] || die "unexpected neovim archive layout (${asset})"
+  [[ -x "${extracted}/bin/nvim" ]] || die "nvim binary missing from archive"
+
+  rm -rf "${local_opt}/nvim"
+  mkdir -p "${local_opt}" "${local_bin}"
+  mv "${extracted}" "${local_opt}/nvim"
+  install_symlink "${local_opt}/nvim/bin/nvim" "${local_bin}/nvim"
+  rm -rf "${stage}"
+  log "nvim: $(${local_bin}/nvim --version | head -n1)"
+}
+
 install_tmux_macos() {
   if local_bin_ready tmux; then
     log "tmux: ${local_bin}/tmux already present"
@@ -331,6 +362,68 @@ install_fd_macos() {
   install_github_tarball_bin fd "${url}"
 }
 
+# Node.js LTS into ~/.local — required by Mason for pyright + bash-language-server (npm).
+install_node_macos() {
+  if local_bin_ready node && have_cmd npm; then
+    log "node: ${local_bin}/node already present ($(node --version 2>/dev/null || true))"
+    return 0
+  fi
+  # Skip download if a usable system/Homebrew node already provides npm
+  if have_cmd node && have_cmd npm; then
+    log "node: using existing $(command -v node) ($(node --version 2>/dev/null || true))"
+    return 0
+  fi
+
+  local ver arch node_arch
+  ver="$(
+    python3 - <<'PY' 2>/dev/null || true
+import json, urllib.request
+req = urllib.request.Request(
+    "https://nodejs.org/dist/index.json",
+    headers={"User-Agent": "dotfiles-setup"},
+)
+with urllib.request.urlopen(req, timeout=30) as resp:
+    for rel in json.load(resp):
+        if rel.get("lts"):
+            print(rel["version"])  # e.g. v22.11.0
+            break
+PY
+  )"
+  [[ -n "${ver}" ]] || ver="v22.11.0"
+  arch="$(cpu_arch)"
+  case "${arch}" in
+    arm64)  node_arch="darwin-arm64" ;;
+    x86_64) node_arch="darwin-x64" ;;
+  esac
+
+  local asset="node-${ver}-${node_arch}.tar.gz"
+  local url="https://nodejs.org/dist/${ver}/${asset}"
+  local archive="${download_cache}/${asset}"
+  local stage="${download_cache}/node-extract"
+
+  download_file "${url}" "${archive}"
+  rm -rf "${stage}"
+  mkdir -p "${stage}"
+  tar -xzf "${archive}" -C "${stage}"
+
+  local extracted
+  extracted="$(find "${stage}" -maxdepth 1 -type d -name 'node-v*' | head -n1 || true)"
+  [[ -n "${extracted}" && -x "${extracted}/bin/node" ]] || die "unexpected node archive layout"
+
+  rm -rf "${local_opt}/node"
+  mkdir -p "${local_opt}"
+  mv "${extracted}" "${local_opt}/node"
+  local bin
+  for bin in node npm npx corepack; do
+    if [[ -e "${local_opt}/node/bin/${bin}" ]]; then
+      install_symlink "${local_opt}/node/bin/${bin}" "${local_bin}/${bin}"
+    fi
+  done
+  rm -rf "${stage}"
+  have_cmd npm || die "npm missing after Node install"
+  log "node $(node --version) / npm $(npm --version)"
+}
+
 require_macos_system_tools() {
   local missing=0
   local cmd
@@ -343,6 +436,59 @@ require_macos_system_tools() {
     fi
   done
   [[ "${missing}" -eq 0 ]] || die "macOS base tools missing (git/curl/python3/zsh)"
+}
+
+# JetBrainsMono Nerd Font — required for Telescope / nvim-web-devicons glyphs.
+install_nerd_font() {
+  local os="$1"
+  local font_name="JetBrainsMono"
+  local tag ver
+  tag="$(github_latest_tag ryanoasis/nerd-fonts v3.3.0)"
+  ver="$(strip_v "${tag}")"
+
+  local dest
+  case "${os}" in
+    macos) dest="${HOME}/Library/Fonts" ;;
+    *)     dest="${HOME}/.local/share/fonts" ;;
+  esac
+
+  if ls "${dest}"/JetBrainsMonoNerdFont*.ttf >/dev/null 2>&1 \
+    || ls "${dest}"/JetBrainsMono*Nerd*.ttf >/dev/null 2>&1; then
+    log "nerd-font: JetBrainsMono already in ${dest}"
+    return 0
+  fi
+
+  local asset="${font_name}.zip"
+  local url="https://github.com/ryanoasis/nerd-fonts/releases/download/${tag}/${asset}"
+  local archive="${download_cache}/${asset}"
+  local stage="${download_cache}/nerd-font-extract"
+
+  mkdir -p "${dest}" "${download_cache}"
+  download_file "${url}" "${archive}"
+  rm -rf "${stage}"
+  mkdir -p "${stage}"
+  if have_cmd unzip; then
+    unzip -qo "${archive}" -d "${stage}"
+  else
+    # bsdtar / tar can extract zip on macOS
+    tar -xf "${archive}" -C "${stage}" 2>/dev/null || die "unzip/tar required to install Nerd Font"
+  fi
+
+  # Copy only the main TTF/OTF faces (skip Windows-compat clutter if present)
+  local f count=0
+  while IFS= read -r f; do
+    cp -f "${f}" "${dest}/"
+    count=$((count + 1))
+  done < <(find "${stage}" -type f \( -name '*.ttf' -o -name '*.otf' \) ! -path '*/Windows Compatible/*' 2>/dev/null)
+
+  [[ "${count}" -gt 0 ]] || die "no font files found in ${asset}"
+  rm -rf "${stage}"
+
+  if have_cmd fc-cache; then
+    fc-cache -f "${dest}" >/dev/null 2>&1 || true
+  fi
+  log "nerd-font: installed ${count} JetBrainsMono faces → ${dest}"
+  log "Set your terminal font to \"JetBrainsMono Nerd Font\" (or \"JetBrainsMonoNF\"), then restart the terminal"
 }
 
 # ---------------------------------------------------------------------------
@@ -360,10 +506,15 @@ phase_packages() {
       install_tmux_macos
       install_ripgrep_macos
       install_fd_macos
+      install_node_macos
+      install_nerd_font macos
       log "User-local tools in ${local_bin} (override with FORCE_PACKAGES=1 to re-download)"
       ;;
     alma|linux)
-      local -a pkgs=(tmux neovim zsh git ripgrep curl python3 python3-pip)
+      # make+gcc: telescope-fzf-native; unzip+fontconfig: Nerd Font
+      # neovim comes from GitHub → ~/.local (dnf nvim is often too old / segfaults Lazy sync)
+      ensure_local_dirs
+      local -a pkgs=(tmux zsh git ripgrep curl python3 python3-pip nodejs npm unzip fontconfig make gcc)
       if have_cmd dnf; then
         pkgs+=(fd-find)
         sudo dnf install -y "${pkgs[@]}"
@@ -377,6 +528,9 @@ phase_packages() {
         ln -sfn "$(command -v fdfind)" "${HOME}/bin/fd"
         log "Linked ~/bin/fd → fdfind (Telescope expects 'fd')"
       fi
+      have_cmd npm || warn "npm not found — Mason cannot install pyright/bashls until Node.js is available"
+      install_nvim_linux
+      install_nerd_font linux
       ;;
     *)
       die "Unknown OS — install base packages yourself"
@@ -889,6 +1043,9 @@ phase_links() {
 phase_nvim() {
   log "Phase: nvim plugin sync"
 
+  # Prefer user-local nvim from --packages (especially Alma).
+  export PATH="${local_bin}:${PATH}"
+
   have_cmd git || die "git is required (lazy.nvim clones plugins)"
   have_cmd nvim || die "nvim not on PATH — run ./setup.sh --packages first"
 
@@ -897,7 +1054,20 @@ phase_nvim() {
     link_one "${dir}/nvim" "${HOME}/.config/nvim" "nvim"
   fi
 
-  nvim --headless "+Lazy! sync" "+qa"
+  local nvim_bin nvim_ver
+  nvim_bin="$(command -v nvim)"
+  nvim_ver="$("${nvim_bin}" --version 2>/dev/null | head -n1 || true)"
+  log "Using ${nvim_bin}${nvim_ver:+ (${nvim_ver})}"
+
+  # Headless Lazy sync can return non-zero / segfault on flaky builds; don't abort bootstrap.
+  set +e
+  "${nvim_bin}" --headless "+Lazy! sync" "+qa"
+  local rc=$?
+  set -e
+  if [[ "${rc}" -ne 0 ]]; then
+    warn "Lazy sync exited ${rc}. Open nvim and run :Lazy sync (then :checkhealth)."
+    return 0
+  fi
   log "lazy.nvim sync finished (Mason installs language servers on first LSP use)"
 }
 
@@ -1012,14 +1182,14 @@ remove_managed_bin() {
     local target
     target="$(readlink "${p}" || true)"
     case "${target}" in
-      "${local_opt}/nvim/"*|"${local_bin}/cursor-agent"|*/.grok/*|*/cursor-agent/*|*/aider-chat/*|*/uv/tools/aider*)
+      "${local_opt}/nvim/"*|"${local_opt}/node/"*|"${local_bin}/cursor-agent"|*/.grok/*|*/cursor-agent/*|*/aider-chat/*|*/uv/tools/aider*)
         remove_path "${p}"
         return 0
         ;;
     esac
   fi
   case "${name}" in
-    nvim|tmux|rg|fd|grok|agent|cursor-agent|aider)
+    nvim|tmux|rg|fd|node|npm|npx|corepack|grok|agent|cursor-agent|aider)
       # Regular files from our tarball installs (tmux/rg/fd) or leftover links
       remove_path "${p}"
       ;;
@@ -1127,10 +1297,11 @@ phase_revert() {
 
   # --- remove tools we install (user-local; never dnf erase) ---------------
   local b
-  for b in nvim tmux rg fd grok agent cursor-agent aider; do
+  for b in nvim tmux rg fd node npm npx corepack grok agent cursor-agent aider; do
     remove_managed_bin "${b}"
   done
   remove_path "${local_opt}/nvim"
+  remove_path "${local_opt}/node"
   remove_path "${HOME}/.grok"
   remove_path "${local_prefix}/share/cursor-agent"
   remove_path "${local_prefix}/share/nvim"

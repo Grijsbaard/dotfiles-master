@@ -7,10 +7,18 @@ return {
     lazy = false,
     priority = 900,
     init = function()
-      vim.g.airline_powerline_fonts = 0
+      -- Nerd Font from ./setup.sh --packages (JetBrainsMono Nerd Font)
+      vim.g.airline_powerline_fonts = 1
     end,
     config = function()
       vim.cmd.colorscheme("molokai")
+      pcall(function()
+        require("nvim-web-devicons").setup({
+          color_icons = true,
+          default = true,
+          strict = true,
+        })
+      end)
     end,
   },
 }

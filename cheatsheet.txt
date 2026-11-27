@@ -44,12 +44,12 @@ prefix r :: Reload ~/.tmux.conf
 
 ## nvim
 leader :: , (comma)
-,m :: Telescope file browser (was NERDTree)
-Ctrl-p / ,ff :: Find files (was ctrlp)
+,m :: Telescope file browser
+Ctrl-p / ,ff :: Find files
 ,fg :: Live grep (needs ripgrep)
 ,fb :: Buffers
 ,fh :: Help tags
-,td :: Grep TODO/FIXME/XXX/HACK (was TaskList)
+,td :: Grep TODO/FIXME/XXX/HACK
 Ctrl-h/j/k/l :: Window left/down/up/right
 ,t :: New tab
 ,f / ,F :: Toggle fold / toggle fold recursively

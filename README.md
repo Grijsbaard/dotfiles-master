@@ -2,27 +2,25 @@
 
 Personal environment for **macOS** and **Alma Linux** (RHEL-like): **zsh**, **tmux**, **Neovim**, plus AI CLIs (**grok**, **Cursor agent**, **aider**).
 
-This tree used to be bash + Pathogen/git-submodules + deoplete + NERDTree. It now targets:
-
 | Area | Stack |
 |------|--------|
 | Shell | zsh (`zshrc`), vi-mode line editing |
 | Multiplexer | tmux (`tmux.conf`), vi keys, OS clipboard |
-| Editor | Neovim (`nvim/`), **lazy.nvim** (no Pathogen, no submodules) |
-| Completion | **nvim-cmp** + LSP (**Mason** / pyright) — not deoplete |
-| Navigation | **Telescope** (file browser + find/grep) — not NERDTree/ctrlp |
+| Editor | Neovim (`nvim/`), **lazy.nvim** |
+| Completion | **nvim-cmp** + LSP (**Mason**) |
+| Navigation | **Telescope** (file browser + find/grep) |
 | AI CLIs | **grok** (xAI), **agent** (Cursor), **aider** |
 
-Classic Vim is not supported; `vimrc` is a stub. Shell aliases map `vi`/`vim` → `nvim`.
+Shell aliases map `vi` / `vim` → `nvim`.
 
-**Cheat sheet:** `dothelp` (or `cheat`) — all shortcuts by context; full tables also in [Commands & shortcuts](#commands--shortcuts).
+**Cheat sheet:** `dothelp` (or `cheat`) — all shortcuts by context; full tables in [Commands & shortcuts](#commands--shortcuts).
 
 ---
 
 ## Quick start
 
 ```bash
-git clone <this-repo> ~/dotfiles   # or unpack anywhere
+git clone <this-repo> ~/dotfiles
 cd ~/dotfiles
 
 ./setup.sh --all                   # packages → ai → links → keys → nvim
@@ -33,7 +31,7 @@ exec zsh
 Or step by step:
 
 ```bash
-./setup.sh --packages   # macOS: ~/.local bins; Alma: dnf
+./setup.sh --packages   # macOS: ~/.local bins; Alma: dnf + ~/.local nvim
 ./setup.sh --ai         # grok + Cursor agent + aider
 ./setup.sh              # symlinks (default)
 ./setup.sh --keys       # prompt for xAI + Cursor API keys
@@ -58,30 +56,28 @@ Or step by step:
 | `SKIP_PACKAGES=1` | Skip `--packages` even with `--all` |
 | `SKIP_KEYS=1` | Skip key prompts even with `--all` |
 | `SKIP_BACKUP=1` | Do not auto-snapshot before mutating phases |
-| `FORCE_PACKAGES=1` | Re-download macOS user-local binaries even if present |
+| `FORCE_PACKAGES=1` | Re-download user-local binaries even if present |
 
 Re-running is safe: correct symlinks are left alone; conflicts go to `~/dotfiles_old/`.
 
 ### Backup & revert
 
-Before any mutating phase (`--packages`, `--ai`, `--links`, `--keys`, `--nvim`, `--all`), `setup.sh` snapshots the current home configs into:
+Before any mutating phase, `setup.sh` snapshots home configs into:
 
 ```text
 ~/.config/dotfiles/backups/<timestamp>/
 ~/.config/dotfiles/backups/latest   → most recent
 ```
 
-Each snapshot records `.zshrc`, `.tmux.conf`, `.gitignore`, `.bashrc`, `.vimrc`, `.config/nvim` (symlink target or directory), plus `~/dotfiles_old` if present, and the previous `git core.excludesFile` value.
-
 ```bash
-./setup.sh --backup          # snapshot only
-./setup.sh --revert          # restore latest snapshot + remove managed tools
-./setup.sh --revert ~/.config/dotfiles/backups/20261127-120000
+./setup.sh --backup
+./setup.sh --revert
+./setup.sh --revert ~/.config/dotfiles/backups/<timestamp>
 ```
 
-**`--revert` removes:** user-local macOS bins (`nvim`/`tmux`/`rg`/`fd`/`node`/`npm`), grok, Cursor agent, aider, Neovim plugin data under `~/.local/share/nvim`, download cache, and `secrets.env`. It restores prior configs from the snapshot (or falls back to `~/dotfiles_old`).
+**`--revert` removes:** user-local bins under `~/.local` (nvim, tmux, rg, fd, node, …), grok, Cursor agent, aider, Neovim plugin data, download cache, and `secrets.env`. It restores prior configs from the snapshot (or `~/dotfiles_old`).
 
-**`--revert` does not:** delete the git clone of this repo, uninstall Alma/RHEL `dnf`/`yum` packages, or touch `~/.zshrc.local`.
+**`--revert` does not:** delete this git clone, uninstall Alma/RHEL `dnf`/`yum` packages, or touch `~/.zshrc.local`.
 
 ---
 
@@ -89,58 +85,51 @@ Each snapshot records `.zshrc`, `.tmux.conf`, `.gitignore`, `.bashrc`, `.vimrc`,
 
 ### Dependencies (`./setup.sh --packages`)
 
-**macOS** uses **per-user binaries** under `~/.local` (no Homebrew). That avoids multi-user permission fights on a shared Mac. **Alma** still uses `dnf`/`yum`.
+**macOS** installs per-user binaries under `~/.local` (Homebrew not required). **Alma** uses `dnf`/`yum` for OS packages and the same GitHub neovim tarball under `~/.local`.
 
 | Tool | macOS | Alma / RHEL | Why |
 |------|-------|-------------|-----|
-| Neovim | GitHub `stable` → `~/.local/opt/nvim` + `~/.local/bin/nvim` | same GitHub tarball → `~/.local` (not dnf; Alma’s package is often too old) | Editor |
+| Neovim | GitHub `stable` → `~/.local` | GitHub `stable` → `~/.local` | Editor |
 | tmux | [tmux-builds](https://github.com/tmux/tmux-builds) → `~/.local/bin/tmux` | `tmux` | Multiplexer |
 | ripgrep | GitHub release → `~/.local/bin/rg` | `ripgrep` | Telescope live grep |
 | fd | GitHub release → `~/.local/bin/fd` | `fd-find` → `~/bin/fd` | Telescope find |
-| Node.js / npm | Official LTS → `~/.local/opt/node` + `node`/`npm`/`npx` | `nodejs`, `npm` | Mason needs `npm` for **pyright** + **bashls** |
-| make / gcc | Xcode CLT | `make`, `gcc` | `telescope-fzf-native` compile |
-| JetBrainsMono Nerd Font | `~/Library/Fonts` | `~/.local/share/fonts` | Telescope / file-browser icons (`nvim-web-devicons`) |
+| Node.js / npm | Official LTS → `~/.local` | `nodejs`, `npm` | Mason (pyright, bashls) |
+| make / gcc | Xcode CLT | `make`, `gcc` | telescope-fzf-native |
+| JetBrainsMono Nerd Font | `~/Library/Fonts` | `~/.local/share/fonts` | File-browser icons |
 | zsh | system (`/bin/zsh`) | `zsh` | Shell |
-| git / curl / python3 | system (Xcode CLT) | `git`, `curl`, `python3`, `python3-pip` | installers + aider |
+| git / curl / python3 | system (Xcode CLT) | `git`, `curl`, `python3`, `python3-pip` | Installers + aider |
 
-**Icons:** after `--packages`, set your terminal profile font to **JetBrainsMono Nerd Font** (Terminal.app → Settings → Profiles → Font; iTerm2 → Profiles → Text). Without a Nerd Font, file-browser glyphs show as blank boxes.
+After `--packages`, set the terminal font to **JetBrainsMono Nerd Font**.
 
-Downloads are cached in `~/.cache/dotfiles/downloads`. Re-run with `FORCE_PACKAGES=1 ./setup.sh --packages` to refresh user-local binaries (including Alma’s GitHub neovim).
-
-If a previous Alma bootstrap segfaulted during `--nvim`, wipe the half-installed plugin tree and re-sync after upgrading nvim:
-
-```bash
-rm -rf ~/.local/share/nvim/lazy ~/.local/state/nvim/lazy
-./setup.sh --packages --nvim
-```
+Downloads cache in `~/.cache/dotfiles/downloads`. Refresh with `FORCE_PACKAGES=1 ./setup.sh --packages`.
 
 ### AI tools (`./setup.sh --ai`)
 
 | Tool | Install method | Binary location | Auth |
 |------|----------------|-----------------|------|
 | **Cursor Agent CLI** | `curl -fsS https://cursor.com/install \| bash` | `~/.local/bin/cursor-agent` (+ `agent`) | `CURSOR_API_KEY` or `agent login` |
-| **grok** (xAI Grok Build CLI) | `curl -fsSL https://x.ai/cli/install.sh \| bash` | `~/.grok/bin/grok` (+ `~/.local/bin/grok`) | `XAI_API_KEY` or `grok login` |
+| **grok** | `curl -fsSL https://x.ai/cli/install.sh \| bash` | `~/.grok/bin/grok` (+ `~/.local/bin/grok`) | `XAI_API_KEY` or `grok login` |
 | **aider** | `pip install --user aider-install` → `aider-install` | `~/.local/bin/aider` | `XAI_API_KEY` for `xai/*` models |
 
-Already-present binaries are skipped (idempotent).
+Already-present binaries are skipped.
 
-**Name clash:** both Cursor and grok ship a binary called `agent`. `--ai` installs **Cursor first**, then grok, then points `~/.local/bin/agent` back at Cursor. Use `grok` for xAI and `agent` / `cursor-agent` for Cursor.
+Both Cursor and grok ship a binary named `agent`. `--ai` installs Cursor first, then grok, then points `~/.local/bin/agent` at Cursor. Use `grok` for xAI and `agent` / `cursor-agent` for Cursor.
 
-**macOS pip path:** Apple CLT Python puts `aider-install` under `~/Library/Python/*/bin`; `setup.sh` and `zshrc` put that on `PATH`.
+On macOS, Apple CLT Python puts `aider-install` under `~/Library/Python/*/bin`; `setup.sh` / `zshrc` put that on `PATH`.
 
 ### Symlinks (`./setup.sh` / `--links`)
 
 | In repo | On disk |
 |---------|---------|
 | `zshrc` | `~/.zshrc` |
-| `zprofile` | `~/.zprofile` (login PATH after macOS `path_helper`) |
+| `zprofile` | `~/.zprofile` |
 | `zpath` | `~/.zpath` (shared PATH + secrets) |
-| `bashrc` | `~/.bashrc` (Alma/bash: PATH + secrets) |
-| `profile` | `~/.profile` (bash login shells) |
+| `bashrc` | `~/.bashrc` |
+| `profile` | `~/.profile` |
 | `tmux.conf` | `~/.tmux.conf` |
 | `gitignore` | `~/.gitignore` (+ `core.excludesFile` if unset) |
 | `nvim/` | `~/.config/nvim` |
-| `scripts/dothelp` | `~/.local/bin/dothelp` (+ `cheat` / shell fallback) |
+| `scripts/dothelp` | `~/.local/bin/dothelp` (+ `cheat` alias) |
 
 ### Secrets (`./setup.sh --keys`)
 
@@ -148,94 +137,71 @@ Already-present binaries are skipped (idempotent).
 |------|----------|
 | `~/.config/dotfiles/secrets.env` | `export XAI_API_KEY=…` and/or `export CURSOR_API_KEY=…` (mode `600`) |
 
-Sourced automatically by `~/.zpath` (zsh) and by `~/.profile` / `~/.bashrc` (bash — common on Alma until `chsh -s $(which zsh)`). **Never committed.** Template: `secrets.env.example`.
+Sourced by `~/.zpath` (zsh) and `~/.profile` / `~/.bashrc` (bash). **Never committed.** Template: `secrets.env.example`.
 
-After `--keys`, either `source ~/.config/dotfiles/secrets.env` in the current shell or open a new login shell. Verify with `grok models` (should print `You are using XAI_API_KEY`) and `agent models`. `agent status` saying “Not logged in” only means no browser session — API-key auth still works.
+After `--keys`, `source ~/.config/dotfiles/secrets.env` or open a new login shell. `grok models` should print `You are using XAI_API_KEY`; `agent models` lists models when `CURSOR_API_KEY` is set. `agent status` reports browser login only — API-key auth is separate.
 
 ### Neovim plugins (`./setup.sh --nvim` / first launch)
 
-Managed by **lazy.nvim** under `~/.local/share/nvim/lazy/` (not git submodules):
+Managed by **lazy.nvim** under `~/.local/share/nvim/lazy/` (versions pinned in `nvim/lazy-lock.json`):
 
-- telescope.nvim + file-browser + fzf-native  
-- nvim-cmp + LuaSnip  
-- mason.nvim + nvim-lspconfig (pyright, lua_ls, bashls)  
-- vim-airline  
-- vim-solidity  
+- telescope.nvim + file-browser + fzf-native
+- nvim-cmp + LuaSnip
+- mason.nvim + nvim-lspconfig (pyright, lua_ls, bashls)
+- vim-airline
+- vim-solidity
 
-Language servers download via **Mason** on first LSP use (`:Mason`). **pyright** and **bash-language-server** require `npm` on `PATH` (installed by `--packages`). `lua-language-server` is a binary and does not need Node.
+Language servers install via **Mason** on first LSP use (`:Mason`). **pyright** and **bash-language-server** need `npm` on `PATH`.
 
 ---
 
 ## API keys
 
-### First-time setup
+`--all` includes `--keys`. You are prompted (input hidden) for:
 
-`--all` includes `--keys`. You will be prompted (input hidden) for:
+1. **xAI API key** — [console.x.ai](https://console.x.ai/) — `grok` and `aider --model xai/…`
+2. **Cursor API key** — [Cursor Dashboard → API Keys](https://cursor.com/dashboard?tab=api-keys) — `agent`
 
-1. **xAI API key** — [console.x.ai](https://console.x.ai/) — used by `grok` and `aider --model xai/…`
-2. **Cursor API key** — [Cursor Dashboard → API Keys](https://cursor.com/dashboard?tab=api-keys) — used by `agent`
-
-Press **Enter** to skip a key. Each entered key is checked **before** it is saved:
-
-1. **Format** — e.g. a single `xai-…` prefix (rejects multi-paste), length, no spaces  
-2. **Live API** — xAI `GET /v1/api-key`, Cursor `GET /v1/me` (and fallbacks)
-
-If a check fails you are asked to **[t]ry again**, **[s]kip for now**, or **[k]eep** the previous value (when one exists). Invalid keys are **not** written silently.
-
-### Refresh / renew keys later
+Press **Enter** to skip. Each key is checked for **format** and with a **live API** call before save. On failure: **[t]ry again**, **[s]kip**, or **[k]eep** an existing value.
 
 ```bash
-./setup.sh --keys
+./setup.sh --keys                                          # refresh later
+${EDITOR:-nvim} ~/.config/dotfiles/secrets.env && chmod 600 ~/.config/dotfiles/secrets.env
+exec zsh
 ```
 
-If a key is already set (from the secrets file or the environment), the prompt shows a masked value (`xai-…Ab12`) and **Enter keeps it** only after it still passes the same checks; typing a new value replaces it.
-
-Manual edit:
-
 ```bash
-${EDITOR:-nvim} ~/.config/dotfiles/secrets.env
-chmod 600 ~/.config/dotfiles/secrets.env
-exec zsh   # reload
-```
+nvim
+grok
+agent                         # Cursor Agent CLI
+cursor-agent                  # same binary
+aider --model xai/grok-4
 
-### Using the tools
-
-Exact command names (after `exec zsh` or a new Terminal window):
-
-```bash
-nvim                          # Neovim (NOT "neovim"; vi/vim are aliased)
-grok                          # xAI Grok Build TUI
-agent                         # Cursor Agent CLI (NOT "cursor" — that is the GUI app)
-cursor-agent                  # same binary as agent
-aider --model xai/grok-4      # aider with Grok (needs XAI_API_KEY)
-
-# Optional browser login instead of / in addition to API keys:
-grok login
+grok login                    # optional browser login
 agent login
 ```
-
-If `command not found`: run `exec zsh` (or open a new Terminal tab) so `~/.zprofile` / `~/.zshrc` refresh `PATH`. Check with `command -v nvim grok agent`.
 
 ---
 
 ## Layout
 
 ```
-├── setup.sh              # phased bootstrap
+├── setup.sh
 ├── README.md
-├── cheatsheet.txt        # commands/shortcuts (source for README + dothelp)
-├── scripts/dothelp       # CLI: dothelp [setup|shell|tmux|nvim|ai]
-├── zshrc                 # interactive shell
-├── zprofile              # login shell PATH (macOS)
-├── zpath                 # shared PATH + secrets
-├── bashrc                # Alma/bash: PATH + secrets
-├── profile               # bash login: PATH + secrets
+├── cheatsheet.txt        # source for README tables + dothelp
+├── scripts/dothelp
+├── zshrc
+├── zprofile
+├── zpath
+├── bashrc
+├── profile
 ├── tmux.conf
 ├── gitignore
-├── secrets.env.example   # template only — real keys stay in $HOME
-├── vimrc                 # stub → use Neovim
+├── secrets.env.example
+├── vimrc                 # stub
 └── nvim/
     ├── init.lua
+    ├── lazy-lock.json
     ├── lua/config/
     ├── lua/plugins/
     ├── colors/molokai.vim
@@ -246,7 +212,7 @@ If `command not found`: run `exec zsh` (or open a new Terminal tab) so `~/.zprof
 
 ## Commands & shortcuts
 
-Single source of truth: [`cheatsheet.txt`](cheatsheet.txt). On the command line (after `./setup.sh` / `--links`):
+Source of truth: [`cheatsheet.txt`](cheatsheet.txt).
 
 ```bash
 dothelp              # everything
@@ -274,7 +240,7 @@ cheat nvim           # alias → dothelp
 
 | Command | Action |
 |---------|--------|
-| `exec zsh` | Reload after bootstrap / keys |
+| `exec zsh` | Reload shell |
 | `vi` / `vim` | → `nvim` |
 | `ll` / `la` / `l` | Common `ls` aliases |
 | `agent` / `cursor-agent` | Cursor Agent CLI |
@@ -319,23 +285,23 @@ Leader is **`,`**.
 | `grok` / `grok models` | Grok TUI / list models (`XAI_API_KEY`) |
 | `grok login` / `--device-auth` | Browser / SSH device login |
 | `agent` / `agent models` | Cursor agent / list models (`CURSOR_API_KEY`) |
-| `agent status` | Browser-login status only (API key is separate) |
+| `agent status` | Browser-login status (API key auth is separate) |
 | `aider --model xai/grok-4` | Aider + Grok |
 
 ---
 
 ## Platforms
 
-**macOS:** User-local binaries for tmux / Neovim / rg / fd (`~/.local`). System zsh, git, curl, python3 (Xcode CLT). Official curl installers for grok/Cursor; pip/`aider-install` for aider. Homebrew is **not required**; if it exists, `zshrc` still loads it but **re-prepends** `~/.local/bin` so per-user tools win on multi-user machines.
+**macOS:** User-local binaries under `~/.local`. System zsh, git, curl, python3 (Xcode CLT). Homebrew is optional; if present, `~/.local/bin` is re-prepended so per-user tools win.
 
-**Alma / RHEL-like:** `dnf`/`yum` for OS packages (including `python3`/`pip`). Same curl installers for grok/Cursor. `fd-find` may ship as `fdfind`; `--packages` links `~/bin/fd` when needed.
+**Alma / RHEL-like:** `dnf`/`yum` for OS packages; GitHub neovim under `~/.local`. Same curl installers for grok/Cursor. `fd-find` may ship as `fdfind`; `--packages` links `~/bin/fd` when needed.
 
-Machine-specific shell tweaks: **`~/.zshrc.local`** (sourced if present; not in git).
+Machine-specific tweaks: **`~/.zshrc.local`** (sourced if present; not in git).
 
 ---
 
 ## Optional next steps
 
-- Source **zsh-autosuggestions** / **zsh-syntax-highlighting** from `~/.zshrc.local` if you install them yourself (dnf, or a personal clone under `~/.zsh`)
+- Source **zsh-autosuggestions** / **zsh-syntax-highlighting** from `~/.zshrc.local` if you install them yourself
 - Add more Mason servers (`:MasonInstall …`)
 - Prefer interactive login (`grok login` / `agent login`) on personal machines; keep API keys for SSH/CI/automation

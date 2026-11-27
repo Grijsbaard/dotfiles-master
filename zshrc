@@ -13,19 +13,22 @@ esac
 # ---------------------------------------------------------------------------
 # PATH + secrets (before interactive gate so scripts/subshells can use them)
 # ---------------------------------------------------------------------------
-# User-local first (dotfiles --packages, pip --user, Cursor agent, etc.).
-# Optional Homebrew is loaded after, then user-local is re-prepended so a
-# shared brew prefix never shadows per-user installs on multi-user Macs.
-[[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
-[[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
-[[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
-# macOS Apple CLT python: pip --user scripts land here
-if [[ "$OS" == "macos" ]]; then
-  for _pybin in "$HOME"/Library/Python/*/bin(N); do
-    path=("$_pybin" $path)
-  done
-  unset _pybin
-fi
+# Prefer per-user bins over grok/Homebrew. Prepend lowest-priority first so the
+# final order is: ~/bin → ~/.local/bin → Python user base → ~/.grok/bin → …
+# (each `path=(dir $path)` puts dir at the front).
+_dotfiles_prepend_user_paths() {
+  [[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
+  if [[ "$OS" == "macos" ]]; then
+    # Apple CLT pip --user scripts (e.g. aider-install)
+    local _pybin
+    for _pybin in "$HOME"/Library/Python/*/bin(N); do
+      path=("$_pybin" $path)
+    done
+  fi
+  [[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
+  [[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
+}
+_dotfiles_prepend_user_paths
 
 if [[ -x /opt/homebrew/bin/brew ]]; then
   eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -33,15 +36,9 @@ elif [[ -x /usr/local/bin/brew ]]; then
   eval "$(/usr/local/bin/brew shellenv)"
 fi
 
-[[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
-[[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
-[[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
-if [[ "$OS" == "macos" ]]; then
-  for _pybin in "$HOME"/Library/Python/*/bin(N); do
-    path=("$_pybin" $path)
-  done
-  unset _pybin
-fi
+# Re-assert after brew shellenv (it prepends its own prefix).
+_dotfiles_prepend_user_paths
+unset -f _dotfiles_prepend_user_paths
 
 typeset -U path
 export PATH

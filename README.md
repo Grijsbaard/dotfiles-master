@@ -244,7 +244,7 @@ cheat nvim           # alias → dothelp
 | `exec zsh` | Reload shell |
 | `vi` / `vim` | → `nvim` |
 | `ll` / `la` / `l` | Common `ls` aliases |
-| `history` | History with timestamps |
+| `history` | Full history with timestamps (`yyyy-mm-dd hh:mm`); `history -50` = last 50 |
 | `migrate-bash-history` | Import `~/.bash_history` → `~/.zsh_history` |
 | `agent` / `cursor-agent` | Cursor Agent CLI |
 | `~/.zshrc.local` | Machine-local overrides |

@@ -64,10 +64,26 @@ setopt HIST_IGNORE_SPACE       # ignoreboth
 setopt HIST_REDUCE_BLANKS
 setopt EXTENDED_HISTORY        # store start time (+ elapsed) in $HISTFILE
 setopt HIST_VERIFY             # edit history expansion before running
+# Prefer timed append when available (records duration; conflicts with SHARE_HISTORY
+# on some builds — SHARE_HISTORY stays on for multi-terminal sync).
+# setopt INC_APPEND_HISTORY_TIME
 
-# Show timestamps when listing history (EXTENDED_HISTORY is storage-only).
-# Usage: history  |  history 50  |  history -20
-history() { fc -lt '%Y-%m-%d %H:%M' "$@"; }
+# Timestamps on `history`. Alias beats the builtin; default is the full list
+# (bare `fc -l` only shows the last 16). Examples: history | history -50
+alias history='_dotfiles_history'
+_dotfiles_history() {
+  if (( $# == 0 )); then
+    fc -li 1
+  elif (( $# == 1 )) && [[ "$1" == -[[:digit:]]## ]]; then
+    # history -50 → last 50 (negative fc offsets are flaky with SHARE_HISTORY)
+    local n=${1#-} start
+    start=$(( HISTCMD - n + 1 ))
+    (( start < 1 )) && start=1
+    fc -li "$start" "$HISTCMD"
+  else
+    fc -li "$@"
+  fi
+}
 
 # ---------------------------------------------------------------------------
 # Shell options (zsh equivalents of bash shopt)

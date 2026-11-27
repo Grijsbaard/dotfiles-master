@@ -26,6 +26,7 @@ echo "Note: this environment is configured for zsh. Run: exec zsh" >&2
 HISTCONTROL=ignoreboth
 HISTSIZE=1000
 HISTFILESIZE=2000
+HISTTIMEFORMAT='%Y-%m-%d %H:%M  '
 shopt -s histappend 2>/dev/null || true
 
 if command -v nvim >/dev/null 2>&1; then

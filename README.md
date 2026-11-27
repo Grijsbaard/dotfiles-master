@@ -119,6 +119,8 @@ Already-present binaries are skipped (idempotent).
 | In repo | On disk |
 |---------|---------|
 | `zshrc` | `~/.zshrc` |
+| `zprofile` | `~/.zprofile` (login PATH after macOS `path_helper`) |
+| `zpath` | `~/.zpath` (shared PATH + secrets) |
 | `tmux.conf` | `~/.tmux.conf` |
 | `gitignore` | `~/.gitignore` (+ `core.excludesFile` if unset) |
 | `nvim/` | `~/.config/nvim` |
@@ -154,7 +156,12 @@ Language servers download via **Mason** on first LSP use (`:Mason`).
 1. **xAI API key** — [console.x.ai](https://console.x.ai/) — used by `grok` and `aider --model xai/…`
 2. **Cursor API key** — [Cursor Dashboard → API Keys](https://cursor.com/dashboard?tab=api-keys) — used by `agent`
 
-Press **Enter** to skip a key. Keys are written to `~/.config/dotfiles/secrets.env`.
+Press **Enter** to skip a key. Each entered key is checked **before** it is saved:
+
+1. **Format** — e.g. a single `xai-…` prefix (rejects multi-paste), length, no spaces  
+2. **Live API** — xAI `GET /v1/api-key`, Cursor `GET /v1/me` (and fallbacks)
+
+If a check fails you are asked to **[t]ry again**, **[s]kip for now**, or **[k]eep** the previous value (when one exists). Invalid keys are **not** written silently.
 
 ### Refresh / renew keys later
 
@@ -162,7 +169,7 @@ Press **Enter** to skip a key. Keys are written to `~/.config/dotfiles/secrets.e
 ./setup.sh --keys
 ```
 
-If a key is already set (from the secrets file or the environment), the prompt shows a masked value (`xai-…Ab12`) and **Enter keeps it**; typing a new value replaces it.
+If a key is already set (from the secrets file or the environment), the prompt shows a masked value (`xai-…Ab12`) and **Enter keeps it** only after it still passes the same checks; typing a new value replaces it.
 
 Manual edit:
 
@@ -174,15 +181,21 @@ exec zsh   # reload
 
 ### Using the tools
 
+Exact command names (after `exec zsh` or a new Terminal window):
+
 ```bash
-grok                          # xAI coding agent TUI
-agent                         # Cursor Agent CLI
+nvim                          # Neovim (NOT "neovim"; vi/vim are aliased)
+grok                          # xAI Grok Build TUI
+agent                         # Cursor Agent CLI (NOT "cursor" — that is the GUI app)
+cursor-agent                  # same binary as agent
 aider --model xai/grok-4      # aider with Grok (needs XAI_API_KEY)
 
 # Optional browser login instead of / in addition to API keys:
 grok login
 agent login
 ```
+
+If `command not found`: run `exec zsh` (or open a new Terminal tab) so `~/.zprofile` / `~/.zshrc` refresh `PATH`. Check with `command -v nvim grok agent`.
 
 ---
 
@@ -191,7 +204,9 @@ agent login
 ```
 ├── setup.sh              # phased bootstrap
 ├── README.md
-├── zshrc
+├── zshrc                 # interactive shell
+├── zprofile              # login shell PATH (macOS)
+├── zpath                 # shared PATH + secrets
 ├── bashrc                # minimal legacy fallback
 ├── tmux.conf
 ├── gitignore

@@ -23,11 +23,13 @@ local_prefix="${HOME}/.local"
 local_bin="${local_prefix}/bin"
 local_opt="${local_prefix}/opt"
 download_cache="${HOME}/.cache/dotfiles/downloads"
-dot_files=(zshrc gitignore tmux.conf)
+dot_files=(zshrc zprofile zpath gitignore tmux.conf)
 
 # Home paths we may link or replace (relative to $HOME, leading dot kept).
 managed_home_paths=(
   .zshrc
+  .zprofile
+  .zpath
   .tmux.conf
   .gitignore
   .bashrc
@@ -507,11 +509,165 @@ phase_ai() {
 # ---------------------------------------------------------------------------
 # Phase: API keys
 # ---------------------------------------------------------------------------
+# Format checks (no network). Prints reason on stderr; returns 0 if OK.
+validate_key_format() {
+  local var="$1" key="$2"
+  local len=${#key}
+
+  # Strip accidental whitespace/newlines from paste
+  key="${key//$'\r'/}"
+  key="${key//$'\n'/}"
+  key="${key#"${key%%[![:space:]]*}"}"
+  key="${key%"${key##*[![:space:]]}"}"
+
+  if [[ -z "${key}" ]]; then
+    printf 'empty key\n' >&2
+    return 1
+  fi
+  if [[ "${key}" == *$'\t'* || "${key}" == *' '* ]]; then
+    printf 'key contains whitespace — paste once, no spaces\n' >&2
+    return 1
+  fi
+
+  case "${var}" in
+    XAI_API_KEY)
+      local count
+      count="$(printf '%s' "${key}" | grep -o 'xai-' | wc -l | tr -d ' ')"
+      if [[ "${count}" -gt 1 ]]; then
+        printf 'looks pasted %s times (multiple "xai-" prefixes)\n' "${count}" >&2
+        return 1
+      fi
+      if [[ "${key}" != xai-* ]]; then
+        printf 'expected key to start with "xai-"\n' >&2
+        return 1
+      fi
+      if (( len < 20 || len > 200 )); then
+        printf 'unexpected length %s (want roughly 20–200 chars)\n' "${len}" >&2
+        return 1
+      fi
+      ;;
+    CURSOR_API_KEY)
+      if (( len < 20 || len > 300 )); then
+        printf 'unexpected length %s (want roughly 20–300 chars)\n' "${len}" >&2
+        return 1
+      fi
+      ;;
+  esac
+  return 0
+}
+
+# Live check against provider APIs. Returns 0 if accepted.
+validate_key_live() {
+  local var="$1" key="$2"
+  have_cmd curl || {
+    warn "curl missing — skipping live ${var} check"
+    return 0
+  }
+
+  local code body
+  body="$(mktemp)"
+  case "${var}" in
+    XAI_API_KEY)
+      code="$(
+        curl -sS -o "${body}" -w '%{http_code}' --max-time 15 \
+          -H "Authorization: Bearer ${key}" \
+          -H "Content-Type: application/json" \
+          https://api.x.ai/v1/api-key 2>/dev/null || echo "000"
+      )"
+      if [[ "${code}" == "200" ]]; then
+        if grep -q '"api_key_blocked"[[:space:]]*:[[:space:]]*true' "${body}" 2>/dev/null \
+          || grep -q '"api_key_disabled"[[:space:]]*:[[:space:]]*true' "${body}" 2>/dev/null; then
+          rm -f "${body}"
+          printf 'key is blocked or disabled on xAI\n' >&2
+          return 1
+        fi
+        rm -f "${body}"
+        return 0
+      fi
+      printf 'xAI rejected key (HTTP %s)\n' "${code}" >&2
+      rm -f "${body}"
+      return 1
+      ;;
+    CURSOR_API_KEY)
+      local url last_code="000"
+      for url in \
+        "https://api.cursor.com/v1/me" \
+        "https://api.cursor.com/auth/me" \
+        "https://api2.cursor.sh/auth/full_stripe_profile"
+      do
+        code="$(
+          curl -sS -o "${body}" -w '%{http_code}' --max-time 15 \
+            -H "Authorization: Bearer ${key}" \
+            -H "Content-Type: application/json" \
+            "${url}" 2>/dev/null || echo "000"
+        )"
+        last_code="${code}"
+        if [[ "${code}" == "200" ]]; then
+          rm -f "${body}"
+          return 0
+        fi
+        # Basic auth variant (key as username)
+        code="$(
+          curl -sS -o "${body}" -w '%{http_code}' --max-time 15 \
+            -u "${key}:" \
+            "${url}" 2>/dev/null || echo "000"
+        )"
+        last_code="${code}"
+        if [[ "${code}" == "200" ]]; then
+          rm -f "${body}"
+          return 0
+        fi
+      done
+      # Do not use `agent status` as a fallback: it can report a prior browser
+      # login even when CURSOR_API_KEY is wrong.
+      printf 'Cursor rejected key (HTTP %s)\n' "${last_code}" >&2
+      rm -f "${body}"
+      return 1
+      ;;
+    *)
+      rm -f "${body}"
+      return 0
+      ;;
+  esac
+}
+
+# Ask: try again / skip [/ keep existing]. Sets REPLY to retry|skip|keep
+ask_key_failure_action() {
+  local var="$1" has_existing="$2"
+  local choice=""
+  if [[ ! -t 0 ]]; then
+    REPLY=skip
+    return 0
+  fi
+  if [[ "${has_existing}" == "1" ]]; then
+    printf '    Key invalid. [t]ry again / [s]kip / [k]eep existing masked value? [t]: '
+  else
+    printf '    Key invalid. [t]ry again / [s]kip for now? [t]: '
+  fi
+  IFS= read -r choice || true
+  choice="$(printf '%s' "${choice}" | tr '[:upper:]' '[:lower:]')"
+  case "${choice}" in
+    ''|t|try|r|retry) REPLY=retry ;;
+    s|skip) REPLY=skip ;;
+    k|keep)
+      if [[ "${has_existing}" == "1" ]]; then
+        REPLY=keep
+      else
+        REPLY=retry
+      fi
+      ;;
+    *) REPLY=retry ;;
+  esac
+}
+
 prompt_key() {
   # $1=VAR_NAME  $2=human label  $3=docs URL
+  # Loops until a key validates, user skips, or keeps a still-valid existing value.
   local var="$1" label="$2" docs="$3"
   local current="${!var:-}"
-  local input=""
+  local input="" reason="" has_existing=0
+
+  [[ -n "${current}" ]] && has_existing=1
 
   printf '\n'
   log "${label}"
@@ -522,35 +678,120 @@ prompt_key() {
 
   if [[ ! -t 0 ]]; then
     if [[ -n "${current}" ]]; then
-      log "No TTY — keeping existing ${var}"
+      if reason="$(validate_key_format "${var}" "${current}" 2>&1)" \
+        && validate_key_live "${var}" "${current}" 2>/dev/null; then
+        log "No TTY — keeping existing ${var}"
+      else
+        warn "No TTY — existing ${var} failed checks (${reason:-live API}); clear it or re-run ./setup.sh --keys"
+        printf -v "${var}" '%s' ""
+        export "${var}"
+      fi
     else
       warn "No TTY — ${var} unset; edit ${secrets_file} or re-run ./setup.sh --keys in a terminal"
     fi
     return 0
   fi
 
-  if [[ -n "${current}" ]]; then
-    printf '    Enter new key (or press Enter to keep): '
-  else
-    printf '    Enter key (or press Enter to skip): '
-  fi
-  stty -echo
-  IFS= read -r input || true
-  stty echo
-  printf '\n'
-
-  if [[ -z "${input}" ]]; then
+  while true; do
     if [[ -n "${current}" ]]; then
-      log "Keeping existing ${var}"
+      printf '    Enter new key (or press Enter to keep): '
     else
-      log "Skipping ${var}"
+      printf '    Enter key (or press Enter to skip): '
     fi
-    return 0
-  fi
+    stty -echo
+    IFS= read -r input || true
+    stty echo
+    printf '\n'
 
-  printf -v "${var}" '%s' "${input}"
-  export "${var}"
-  log "Updated ${var}"
+    # Trim CR/whitespace from paste
+    input="${input//$'\r'/}"
+    input="${input#"${input%%[![:space:]]*}"}"
+    input="${input%"${input##*[![:space:]]}"}"
+
+    if [[ -z "${input}" ]]; then
+      if [[ -z "${current}" ]]; then
+        log "Skipping ${var}"
+        printf -v "${var}" '%s' ""
+        export "${var}"
+        return 0
+      fi
+      # Re-validate existing before keeping it
+      if reason="$(validate_key_format "${var}" "${current}" 2>&1)"; then
+        log "Checking existing ${var} with provider…"
+        if reason="$(validate_key_live "${var}" "${current}" 2>&1)"; then
+          log "Keeping existing ${var}"
+          printf -v "${var}" '%s' "${current}"
+          export "${var}"
+          return 0
+        fi
+      fi
+      warn "Existing ${var} is not valid: ${reason}"
+      ask_key_failure_action "${var}" 1
+      case "${REPLY}" in
+        keep)
+          warn "Keeping invalid existing ${var} (not recommended)"
+          printf -v "${var}" '%s' "${current}"
+          export "${var}"
+          return 0
+          ;;
+        skip)
+          log "Clearing ${var}"
+          printf -v "${var}" '%s' ""
+          export "${var}"
+          current=""
+          has_existing=0
+          return 0
+          ;;
+        retry) current=""; has_existing=0; continue ;;
+      esac
+    fi
+
+    if ! reason="$(validate_key_format "${var}" "${input}" 2>&1)"; then
+      warn "Format check failed: ${reason}"
+      ask_key_failure_action "${var}" "${has_existing}"
+      case "${REPLY}" in
+        keep)
+          printf -v "${var}" '%s' "${current}"
+          export "${var}"
+          log "Keeping existing ${var}"
+          return 0
+          ;;
+        skip)
+          log "Skipping ${var}"
+          printf -v "${var}" '%s' ""
+          export "${var}"
+          return 0
+          ;;
+        retry) continue ;;
+      esac
+    fi
+
+    log "Checking ${var} with provider…"
+    if ! reason="$(validate_key_live "${var}" "${input}" 2>&1)"; then
+      warn "Live check failed: ${reason}"
+      ask_key_failure_action "${var}" "${has_existing}"
+      case "${REPLY}" in
+        keep)
+          printf -v "${var}" '%s' "${current}"
+          export "${var}"
+          log "Keeping existing ${var}"
+          return 0
+          ;;
+        skip)
+          log "Skipping ${var}"
+          printf -v "${var}" '%s' ""
+          export "${var}"
+          return 0
+          ;;
+        retry) continue ;;
+      esac
+    fi
+
+    printf -v "${var}" '%s' "${input}"
+    export "${var}"
+    log "Accepted ${var}"
+    return 0
+  done
 }
 
 write_secrets_file() {
@@ -561,7 +802,7 @@ write_secrets_file() {
   cat >"${tmp}" <<EOF
 # Generated by setup.sh — do not commit. chmod 600.
 # Refresh anytime:  ./setup.sh --keys
-# Sourced by ~/.zshrc
+# Sourced by ~/.zpath / ~/.zshrc
 
 EOF
   if [[ -n "${XAI_API_KEY:-}" ]]; then
@@ -594,7 +835,12 @@ phase_keys() {
     "https://cursor.com/dashboard?tab=api-keys"
 
   if [[ -z "${XAI_API_KEY:-}" && -z "${CURSOR_API_KEY:-}" ]]; then
-    warn "No keys set — ${secrets_file} not written"
+    if [[ -f "${secrets_file}" ]]; then
+      rm -f "${secrets_file}"
+      log "Removed ${secrets_file} (no keys set)"
+    else
+      warn "No keys set — secrets file not written"
+    fi
     return 0
   fi
 
@@ -792,6 +1038,8 @@ is_our_dotfiles_target() {
 dotfiles_old_name() {
   case "$1" in
     .zshrc) echo zshrc ;;
+    .zprofile) echo zprofile ;;
+    .zpath) echo zpath ;;
     .tmux.conf) echo tmux.conf ;;
     .gitignore) echo gitignore ;;
     .bashrc) echo bashrc ;;
@@ -922,7 +1170,7 @@ phase_revert() {
     # Fall back to ~/dotfiles_old for common names
     if [[ -d "${olddir}" ]]; then
       local name
-      for name in zshrc tmux.conf gitignore bashrc vimrc nvim; do
+      for name in zshrc zprofile zpath tmux.conf gitignore bashrc vimrc nvim; do
         if [[ -e "${olddir}/${name}" || -L "${olddir}/${name}" ]]; then
           local dest
           if [[ "${name}" == "nvim" ]]; then

@@ -1,5 +1,5 @@
 # ~/.zshrc — interactive zsh for macOS and Alma Linux
-# Converted from bashrc; keep login/env setup in ~/.zprofile if needed.
+# PATH/secrets: ~/.zpath (also sourced from ~/.zprofile for login shells)
 
 # ---------------------------------------------------------------------------
 # OS detection
@@ -10,46 +10,8 @@ case "$(uname -s)" in
   *)      OS=other ;;
 esac
 
-# ---------------------------------------------------------------------------
-# PATH + secrets (before interactive gate so scripts/subshells can use them)
-# ---------------------------------------------------------------------------
-# Prefer per-user bins over grok/Homebrew. Prepend lowest-priority first so the
-# final order is: ~/bin → ~/.local/bin → Python user base → ~/.grok/bin → …
-# (each `path=(dir $path)` puts dir at the front).
-_dotfiles_prepend_user_paths() {
-  [[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
-  if [[ "$OS" == "macos" ]]; then
-    # Apple CLT pip --user scripts (e.g. aider-install)
-    local _pybin
-    for _pybin in "$HOME"/Library/Python/*/bin(N); do
-      path=("$_pybin" $path)
-    done
-  fi
-  [[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
-  [[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
-}
-_dotfiles_prepend_user_paths
-
-if [[ -x /opt/homebrew/bin/brew ]]; then
-  eval "$(/opt/homebrew/bin/brew shellenv)"
-elif [[ -x /usr/local/bin/brew ]]; then
-  eval "$(/usr/local/bin/brew shellenv)"
-fi
-
-# Re-assert after brew shellenv (it prepends its own prefix).
-_dotfiles_prepend_user_paths
-unset -f _dotfiles_prepend_user_paths
-
-typeset -U path
-export PATH
-
-# API keys from ./setup.sh --keys  (mode 600; never commit)
-if [[ -f "$HOME/.config/dotfiles/secrets.env" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$HOME/.config/dotfiles/secrets.env"
-  set +a
-fi
+# PATH + secrets (needed again for non-login interactive shells)
+[[ -f "$HOME/.zpath" ]] && source "$HOME/.zpath"
 
 # ---------------------------------------------------------------------------
 # Interactive only past this point
@@ -123,7 +85,7 @@ RPROMPT=''
 if [[ -x /usr/bin/lesspipe ]]; then
   eval "$(SHELL=/bin/sh lesspipe)"
 elif [[ -x /usr/bin/lesspipe.sh ]]; then
-  eval "$(SHELL=/bin/sh /usr/bin/lesspipe.sh)"
+  eval "$(SHELL=/bin/sh lesspipe.sh)"
 elif command -v lesspipe.sh >/dev/null 2>&1; then
   eval "$(SHELL=/bin/sh lesspipe.sh)"
 fi
@@ -164,15 +126,21 @@ fi
 
 [[ -f ~/.zsh_aliases ]] && source ~/.zsh_aliases
 
-# Prefer nvim when available (avoid hard-coded /usr/bin paths — Homebrew differs)
+# Prefer nvim when available (avoid hard-coded /usr/bin paths)
 if command -v nvim >/dev/null 2>&1; then
   alias vi='nvim'
   alias vim='nvim'
+  alias neovim='nvim'
   export EDITOR='nvim'
   export VISUAL='nvim'
 elif command -v vim >/dev/null 2>&1; then
   export EDITOR='vim'
   export VISUAL='vim'
+fi
+
+# Cursor Agent CLI is `agent` / `cursor-agent` (not `cursor` — that is the GUI app)
+if command -v agent >/dev/null 2>&1; then
+  alias cursor-agent-cli='agent'
 fi
 
 # Prefer python3 without assuming a fixed path
@@ -185,9 +153,6 @@ fi
 
 # Force 256-color when the outer TERM is limited (tmux also sets this properly)
 alias tmux='tmux -2'
-
-# Qt4 paths are obsolete on modern macOS/Alma; left out intentionally.
-# DEBUGGER_PATH / Anaconda: set in ~/.zshrc.local if you still need them.
 
 # ---------------------------------------------------------------------------
 # Machine-local overrides (not in git)

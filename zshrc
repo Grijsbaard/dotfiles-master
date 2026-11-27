@@ -51,19 +51,23 @@ fi
 [[ $- != *i* ]] && return
 
 # ---------------------------------------------------------------------------
-# History (zsh equivalents of HISTCONTROL / histappend / HISTTIMEFORMAT)
+# History
 # ---------------------------------------------------------------------------
 HISTFILE=${HISTFILE:-$HOME/.zsh_history}
 HISTSIZE=5000
 SAVEHIST=10000
 
 setopt APPEND_HISTORY          # append, don't overwrite
-setopt SHARE_HISTORY           # share across sessions (like histappend + continuous write)
+setopt SHARE_HISTORY           # share across sessions
 setopt HIST_IGNORE_DUPS
 setopt HIST_IGNORE_SPACE       # ignoreboth
 setopt HIST_REDUCE_BLANKS
-setopt EXTENDED_HISTORY        # timestamps in history file
+setopt EXTENDED_HISTORY        # store start time (+ elapsed) in $HISTFILE
 setopt HIST_VERIFY             # edit history expansion before running
+
+# Show timestamps when listing history (EXTENDED_HISTORY is storage-only).
+# Usage: history  |  history 50  |  history -20
+history() { fc -lt '%Y-%m-%d %H:%M' "$@"; }
 
 # ---------------------------------------------------------------------------
 # Shell options (zsh equivalents of bash shopt)

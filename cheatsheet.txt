@@ -24,6 +24,8 @@ exec zsh :: Reload shell after bootstrap / key changes
 chsh -s $(command -v zsh) :: Make zsh the login shell (once)
 vi / vim / neovim :: → nvim (aliases)
 ll / la / l :: ls -alF / ls -A / ls -CF
+history :: List history with timestamps (YYYY-MM-DD HH:MM)
+migrate-bash-history :: Import ~/.bash_history into ~/.zsh_history
 tmux :: tmux -2 (force 256-color)
 python / pip :: → python3 / pip3
 agent / cursor-agent :: Cursor Agent CLI

@@ -190,6 +190,7 @@ agent login
 ├── README.md
 ├── cheatsheet.txt        # source for README tables + dothelp
 ├── scripts/dothelp
+├── scripts/migrate-bash-history
 ├── zshrc
 ├── zprofile
 ├── zpath
@@ -243,6 +244,8 @@ cheat nvim           # alias → dothelp
 | `exec zsh` | Reload shell |
 | `vi` / `vim` | → `nvim` |
 | `ll` / `la` / `l` | Common `ls` aliases |
+| `history` | History with timestamps |
+| `migrate-bash-history` | Import `~/.bash_history` → `~/.zsh_history` |
 | `agent` / `cursor-agent` | Cursor Agent CLI |
 | `~/.zshrc.local` | Machine-local overrides |
 

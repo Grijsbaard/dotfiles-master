@@ -1043,15 +1043,17 @@ phase_links() {
 
   link_one "${dir}/nvim" "${HOME}/.config/nvim" "nvim"
 
-  # Cheatsheet CLI: dothelp [setup|shell|tmux|nvim|ai]
-  # Lives under scripts/ (not bin/) so a global gitignore "bin" cannot drop it.
+  # User-facing scripts under scripts/ (avoid repo path "bin/" — often gitignored globally)
   mkdir -p "${local_bin}"
-  if [[ -f "${dir}/scripts/dothelp" ]]; then
-    chmod +x "${dir}/scripts/dothelp"
-    install_symlink "${dir}/scripts/dothelp" "${local_bin}/dothelp"
-  else
-    warn "scripts/dothelp missing — pull latest repo, then re-run ./setup.sh --links"
-  fi
+  local script
+  for script in dothelp migrate-bash-history; do
+    if [[ -f "${dir}/scripts/${script}" ]]; then
+      chmod +x "${dir}/scripts/${script}"
+      install_symlink "${dir}/scripts/${script}" "${local_bin}/${script}"
+    else
+      warn "scripts/${script} missing — pull latest repo, then re-run ./setup.sh --links"
+    fi
+  done
 
   if have_cmd git; then
     local current
@@ -1208,14 +1210,14 @@ remove_managed_bin() {
     local target
     target="$(readlink "${p}" || true)"
     case "${target}" in
-      "${local_opt}/nvim/"*|"${local_opt}/node/"*|"${local_bin}/cursor-agent"|*/.grok/*|*/cursor-agent/*|*/aider-chat/*|*/uv/tools/aider*|*/scripts/dothelp)
+      "${local_opt}/nvim/"*|"${local_opt}/node/"*|"${local_bin}/cursor-agent"|*/.grok/*|*/cursor-agent/*|*/aider-chat/*|*/uv/tools/aider*|*/scripts/dothelp|*/scripts/migrate-bash-history)
         remove_path "${p}"
         return 0
         ;;
     esac
   fi
   case "${name}" in
-    nvim|tmux|rg|fd|node|npm|npx|corepack|grok|agent|cursor-agent|aider|dothelp)
+    nvim|tmux|rg|fd|node|npm|npx|corepack|grok|agent|cursor-agent|aider|dothelp|migrate-bash-history)
       # Regular files from our tarball installs (tmux/rg/fd) or leftover links
       remove_path "${p}"
       ;;
@@ -1324,7 +1326,7 @@ phase_revert() {
 
   # --- remove tools we install (user-local; never dnf erase) ---------------
   local b
-  for b in nvim tmux rg fd node npm npx corepack grok agent cursor-agent aider dothelp; do
+  for b in nvim tmux rg fd node npm npx corepack grok agent cursor-agent aider dothelp migrate-bash-history; do
     remove_managed_bin "${b}"
   done
   remove_path "${local_opt}/nvim"

@@ -175,6 +175,11 @@ if command -v agent >/dev/null 2>&1; then
   alias cursor-agent-cli='agent'
 fi
 
+# Cheatsheet: `dothelp` / `cheat` [setup|shell|tmux|nvim|ai]
+if command -v dothelp >/dev/null 2>&1; then
+  alias cheat='dothelp'
+fi
+
 # Prefer python3 without assuming a fixed path
 if command -v python3 >/dev/null 2>&1; then
   alias python='python3'

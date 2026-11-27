@@ -15,6 +15,8 @@ This tree used to be bash + Pathogen/git-submodules + deoplete + NERDTree. It no
 
 Classic Vim is not supported; `vimrc` is a stub. Shell aliases map `vi`/`vim` → `nvim`.
 
+**Cheat sheet:** `dothelp` (or `cheat`) — all shortcuts by context; full tables also in [Commands & shortcuts](#commands--shortcuts).
+
 ---
 
 ## Quick start
@@ -138,6 +140,7 @@ Already-present binaries are skipped (idempotent).
 | `tmux.conf` | `~/.tmux.conf` |
 | `gitignore` | `~/.gitignore` (+ `core.excludesFile` if unset) |
 | `nvim/` | `~/.config/nvim` |
+| `bin/dothelp` | `~/.local/bin/dothelp` (+ `cheat` alias) |
 
 ### Secrets (`./setup.sh --keys`)
 
@@ -220,6 +223,8 @@ If `command not found`: run `exec zsh` (or open a new Terminal tab) so `~/.zprof
 ```
 ├── setup.sh              # phased bootstrap
 ├── README.md
+├── cheatsheet.txt        # commands/shortcuts (source for README + dothelp)
+├── bin/dothelp           # CLI: dothelp [setup|shell|tmux|nvim|ai]
 ├── zshrc                 # interactive shell
 ├── zprofile              # login shell PATH (macOS)
 ├── zpath                 # shared PATH + secrets
@@ -239,35 +244,83 @@ If `command not found`: run `exec zsh` (or open a new Terminal tab) so `~/.zprof
 
 ---
 
-## Neovim cheatsheet
+## Commands & shortcuts
 
-Leader is `,`.
+Single source of truth: [`cheatsheet.txt`](cheatsheet.txt). On the command line (after `./setup.sh` / `--links`):
+
+```bash
+dothelp              # everything
+dothelp nvim         # one context
+dothelp tmux ai      # several
+dothelp -l           # list contexts: setup shell tmux nvim ai
+cheat nvim           # alias → dothelp
+```
+
+### setup
+
+| Command | Action |
+|---------|--------|
+| `./setup.sh` | Symlinks only |
+| `./setup.sh --packages` | Install deps |
+| `./setup.sh --ai` | grok + Cursor agent + aider |
+| `./setup.sh --keys` | API keys → `~/.config/dotfiles/secrets.env` |
+| `./setup.sh --nvim` | Lazy plugin sync |
+| `./setup.sh --all` | Full bootstrap |
+| `./setup.sh --backup` / `--revert` | Snapshot / undo |
+| `source ~/.config/dotfiles/secrets.env` | Load keys in current shell |
+| `dothelp` `[context]` | This cheatsheet |
+
+### shell
+
+| Command | Action |
+|---------|--------|
+| `exec zsh` | Reload after bootstrap / keys |
+| `vi` / `vim` | → `nvim` |
+| `ll` / `la` / `l` | Common `ls` aliases |
+| `agent` / `cursor-agent` | Cursor Agent CLI |
+| `~/.zshrc.local` | Machine-local overrides |
+
+### tmux
+
+Prefix is **Ctrl-b**.
 
 | Key | Action |
 |-----|--------|
-| `,m` | Telescope file browser (was NERDTree) |
-| `Ctrl-p` / `,ff` | Find files (was ctrlp) |
-| `,fg` | Live grep (needs `ripgrep`) |
-| `,fb` | Buffers |
-| `,td` | Grep TODO/FIXME/XXX (was TaskList) |
-| `gd` `K` `,rn` `,ca` | LSP definition / hover / rename / code action |
+| `prefix` `h`/`j`/`k`/`l` | Select pane |
+| `Alt-h`/`j`/`k`/`l` | Resize pane |
+| `prefix` `\|` / `-` | Split vertical / horizontal (cwd) |
+| `prefix` `c` | New window (cwd) |
+| `prefix` `[` then `v`/`y` | Copy-mode select / yank (clipboard) |
+| `prefix` `r` | Reload `tmux.conf` |
+
+### nvim
+
+Leader is **`,`**.
+
+| Key | Action |
+|-----|--------|
+| `,m` | File browser (Telescope) |
+| `Ctrl-p` / `,ff` | Find files |
+| `,fg` / `,fb` / `,fh` | Live grep / buffers / help |
+| `,td` | TODO/FIXME grep |
+| `Ctrl-h`/`j`/`k`/`l` | Windows |
+| `,t` | New tab |
 | `,f` / `,F` | Fold toggle |
-| `, ` (leader+space) | Clear search highlight |
+| `,` `Space` | Clear search highlight |
+| `gd` / `K` / `,rn` / `,ca` | LSP def / hover / rename / action |
+| `[d` / `]d` | Diagnostics |
+| `Ctrl-n`/`p` / `Tab` / `Enter` | Completion |
+| `:Lazy sync` / `:Mason` | Plugins / language servers |
 
-```text
-:Lazy sync     " update plugins
-:Mason         " language servers
-```
+### ai
 
----
-
-## tmux
-
-- Default shell: zsh (stock macOS / Alma paths; Homebrew zsh only if present)
-- Vi pane movement: `h j k l`; resize: `Alt-h/j/k/l`
-- Splits in current path: `\|` and `-`
-- Copy-mode vi; yank uses `pbcopy` (macOS), `wl-copy` or `xclip` (Linux)
-- Reload: `prefix` then `r`
+| Command | Action |
+|---------|--------|
+| `grok` / `grok models` | Grok TUI / list models (`XAI_API_KEY`) |
+| `grok login` / `--device-auth` | Browser / SSH device login |
+| `agent` / `agent models` | Cursor agent / list models (`CURSOR_API_KEY`) |
+| `agent status` | Browser-login status only (API key is separate) |
+| `aider --model xai/grok-4` | Aider + Grok |
 
 ---
 

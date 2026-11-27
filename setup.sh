@@ -1043,6 +1043,12 @@ phase_links() {
 
   link_one "${dir}/nvim" "${HOME}/.config/nvim" "nvim"
 
+  # Cheatsheet CLI: dothelp [setup|shell|tmux|nvim|ai]
+  mkdir -p "${local_bin}"
+  if [[ -x "${dir}/bin/dothelp" ]]; then
+    install_symlink "${dir}/bin/dothelp" "${local_bin}/dothelp"
+  fi
+
   if have_cmd git; then
     local current
     current="$(git config --global --get core.excludesFile || true)"
@@ -1198,14 +1204,14 @@ remove_managed_bin() {
     local target
     target="$(readlink "${p}" || true)"
     case "${target}" in
-      "${local_opt}/nvim/"*|"${local_opt}/node/"*|"${local_bin}/cursor-agent"|*/.grok/*|*/cursor-agent/*|*/aider-chat/*|*/uv/tools/aider*)
+      "${local_opt}/nvim/"*|"${local_opt}/node/"*|"${local_bin}/cursor-agent"|*/.grok/*|*/cursor-agent/*|*/aider-chat/*|*/uv/tools/aider*|*/bin/dothelp)
         remove_path "${p}"
         return 0
         ;;
     esac
   fi
   case "${name}" in
-    nvim|tmux|rg|fd|node|npm|npx|corepack|grok|agent|cursor-agent|aider)
+    nvim|tmux|rg|fd|node|npm|npx|corepack|grok|agent|cursor-agent|aider|dothelp)
       # Regular files from our tarball installs (tmux/rg/fd) or leftover links
       remove_path "${p}"
       ;;
@@ -1314,7 +1320,7 @@ phase_revert() {
 
   # --- remove tools we install (user-local; never dnf erase) ---------------
   local b
-  for b in nvim tmux rg fd node npm npx corepack grok agent cursor-agent aider; do
+  for b in nvim tmux rg fd node npm npx corepack grok agent cursor-agent aider dothelp; do
     remove_managed_bin "${b}"
   done
   remove_path "${local_opt}/nvim"

@@ -31,7 +31,7 @@ exec zsh
 Or step by step:
 
 ```bash
-./setup.sh --packages   # OS packages
+./setup.sh --packages   # macOS: ~/.local bins; Alma: dnf
 ./setup.sh --ai         # grok + Cursor agent + aider
 ./setup.sh              # symlinks (default)
 ./setup.sh --keys       # prompt for xAI + Cursor API keys
@@ -41,7 +41,7 @@ Or step by step:
 | Flag | What it does |
 |------|----------------|
 | *(none)* / `--links` | Idempotent symlinks into `$HOME` |
-| `--packages` | Install OS dependencies |
+| `--packages` | Install dependencies (see below) |
 | `--ai` | Install grok, Cursor Agent CLI, aider |
 | `--keys` | Prompt for / refresh API keys → `~/.config/dotfiles/secrets.env` |
 | `--nvim` | `nvim --headless '+Lazy! sync' +qa` |
@@ -52,6 +52,7 @@ Or step by step:
 |---------|--------|
 | `SKIP_PACKAGES=1` | Skip `--packages` even with `--all` |
 | `SKIP_KEYS=1` | Skip key prompts even with `--all` |
+| `FORCE_PACKAGES=1` | Re-download macOS user-local binaries even if present |
 
 Re-running is safe: correct symlinks are left alone; conflicts go to `~/dotfiles_old/`.
 
@@ -59,18 +60,20 @@ Re-running is safe: correct symlinks are left alone; conflicts go to `~/dotfiles
 
 ## What gets installed
 
-### OS packages (`./setup.sh --packages`)
+### Dependencies (`./setup.sh --packages`)
 
-| Tool | macOS (Homebrew) | Alma / RHEL (`dnf`/`yum`) | Why |
-|------|------------------|---------------------------|-----|
-| tmux | `tmux` | `tmux` | Multiplexer |
-| Neovim | `neovim` | `neovim` | Editor |
-| zsh | *(usually present)* | `zsh` | Shell |
-| git | `git` | `git` | lazy.nvim + AI installers |
-| curl | `curl` | `curl` | grok / Cursor install scripts |
-| ripgrep | `ripgrep` | `ripgrep` | Telescope live grep |
-| fd | `fd` | `fd-find` → `~/bin/fd` | Telescope find |
-| Python 3 | `python3` | `python3`, `python3-pip` | aider |
+**macOS** uses **per-user binaries** under `~/.local` (no Homebrew). That avoids multi-user permission fights on a shared Mac. **Alma** still uses `dnf`/`yum`.
+
+| Tool | macOS | Alma / RHEL | Why |
+|------|-------|-------------|-----|
+| Neovim | GitHub `stable` → `~/.local/opt/nvim` + `~/.local/bin/nvim` | `neovim` | Editor |
+| tmux | [tmux-builds](https://github.com/tmux/tmux-builds) → `~/.local/bin/tmux` | `tmux` | Multiplexer |
+| ripgrep | GitHub release → `~/.local/bin/rg` | `ripgrep` | Telescope live grep |
+| fd | GitHub release → `~/.local/bin/fd` | `fd-find` → `~/bin/fd` | Telescope find |
+| zsh | system (`/bin/zsh`) | `zsh` | Shell |
+| git / curl / python3 | system (Xcode CLT) | `git`, `curl`, `python3`, `python3-pip` | installers + aider |
+
+macOS downloads are cached in `~/.cache/dotfiles/downloads`. Re-run with `FORCE_PACKAGES=1 ./setup.sh --packages` to refresh.
 
 ### AI tools (`./setup.sh --ai`)
 
@@ -199,7 +202,7 @@ Leader is `,`.
 
 ## tmux
 
-- Default shell: zsh (Homebrew / Alma paths detected)
+- Default shell: zsh (stock macOS / Alma paths; Homebrew zsh only if present)
 - Vi pane movement: `h j k l`; resize: `Alt-h/j/k/l`
 - Splits in current path: `\|` and `-`
 - Copy-mode vi; yank uses `pbcopy` (macOS), `wl-copy` or `xclip` (Linux)
@@ -209,7 +212,7 @@ Leader is `,`.
 
 ## Platforms
 
-**macOS:** Homebrew for OS packages; official curl installers for grok/Cursor; pip/`aider-install` for aider. zsh is usually already the login shell. `~/.local/bin` and `~/.grok/bin` are on `PATH` via `zshrc`.
+**macOS:** User-local binaries for tmux / Neovim / rg / fd (`~/.local`). System zsh, git, curl, python3 (Xcode CLT). Official curl installers for grok/Cursor; pip/`aider-install` for aider. Homebrew is **not required**; if it exists, `zshrc` still loads it but **re-prepends** `~/.local/bin` so per-user tools win on multi-user machines.
 
 **Alma / RHEL-like:** `dnf`/`yum` for OS packages (including `python3`/`pip`). Same curl installers for grok/Cursor. `fd-find` may ship as `fdfind`; `--packages` links `~/bin/fd` when needed.
 
@@ -219,6 +222,6 @@ Machine-specific shell tweaks: **`~/.zshrc.local`** (sourced if present; not in 
 
 ## Optional next steps
 
-- Install **zsh-autosuggestions** / **zsh-syntax-highlighting** via brew or dnf and source them from `~/.zshrc.local`
+- Source **zsh-autosuggestions** / **zsh-syntax-highlighting** from `~/.zshrc.local` if you install them yourself (dnf, or a personal clone under `~/.zsh`)
 - Add more Mason servers (`:MasonInstall …`)
 - Prefer interactive login (`grok login` / `agent login`) on personal machines; keep API keys for SSH/CI/automation

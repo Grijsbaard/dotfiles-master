@@ -2,7 +2,7 @@
 # Phased bootstrap for macOS and Alma Linux (RHEL-like).
 #
 #   ./setup.sh                 # links only (default, idempotent)
-#   ./setup.sh --packages      # OS deps (brew / dnf)
+#   ./setup.sh --packages      # user-local bins (macOS) / dnf (Alma)
 #   ./setup.sh --ai            # grok + Cursor agent + aider
 #   ./setup.sh --keys          # prompt / refresh xAI + Cursor API keys
 #   ./setup.sh --nvim          # headless lazy.nvim plugin sync
@@ -15,6 +15,10 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 olddir="${HOME}/dotfiles_old"
 secrets_dir="${HOME}/.config/dotfiles"
 secrets_file="${secrets_dir}/secrets.env"
+local_prefix="${HOME}/.local"
+local_bin="${local_prefix}/bin"
+local_opt="${local_prefix}/opt"
+download_cache="${HOME}/.cache/dotfiles/downloads"
 dot_files=(zshrc gitignore tmux.conf)
 
 DO_LINKS=0
@@ -28,7 +32,7 @@ usage() {
 Phased bootstrap for macOS and Alma Linux (RHEL-like).
 
   ./setup.sh                 links only (default, idempotent)
-  ./setup.sh --packages      install OS deps (brew / dnf)
+  ./setup.sh --packages      install deps (macOS: ~/.local bins; Alma: dnf)
   ./setup.sh --ai            install grok, Cursor agent CLI, aider
   ./setup.sh --keys          prompt for / refresh xAI + Cursor API keys
   ./setup.sh --nvim          headless lazy.nvim plugin sync
@@ -38,6 +42,7 @@ Phased bootstrap for macOS and Alma Linux (RHEL-like).
 Environment:
   SKIP_PACKAGES=1            skip packages even with --all
   SKIP_KEYS=1                skip key prompts even with --all
+  FORCE_PACKAGES=1           re-download macOS user-local binaries
   XAI_API_KEY / CURSOR_API_KEY
                              if already set in the environment, --keys
                              offers to keep them (Enter) or replace
@@ -120,6 +125,197 @@ mask_key() {
 }
 
 # ---------------------------------------------------------------------------
+# User-local binary helpers (macOS — no Homebrew)
+# ---------------------------------------------------------------------------
+cpu_arch() {
+  case "$(uname -m)" in
+    arm64|aarch64) echo arm64 ;;
+    x86_64|amd64)  echo x86_64 ;;
+    *) die "unsupported CPU arch: $(uname -m)" ;;
+  esac
+}
+
+# Rust release triples use aarch64, not arm64.
+rust_arch() {
+  case "$(cpu_arch)" in
+    arm64)  echo aarch64 ;;
+    x86_64) echo x86_64 ;;
+  esac
+}
+
+ensure_local_dirs() {
+  mkdir -p "${local_bin}" "${local_opt}" "${download_cache}"
+  export PATH="${local_bin}:${PATH}"
+}
+
+local_bin_ready() {
+  # True if ~/.local/bin/<cmd> exists and FORCE_PACKAGES is not set.
+  local cmd="$1"
+  [[ "${FORCE_PACKAGES:-0}" == "1" ]] && return 1
+  [[ -x "${local_bin}/${cmd}" ]]
+}
+
+download_file() {
+  local url="$1" dest="$2"
+  have_cmd curl || die "curl is required to download ${url}"
+  log "Downloading $(basename "${dest}")"
+  curl -fL --retry 3 --retry-delay 1 -o "${dest}.partial" "${url}"
+  mv -f "${dest}.partial" "${dest}"
+}
+
+# Resolve latest GitHub release tag (needs python3). Falls back to $2.
+github_latest_tag() {
+  local repo="$1" fallback="${2:-}"
+  local tag=""
+  if have_cmd python3; then
+    tag="$(
+      python3 - "${repo}" <<'PY' 2>/dev/null || true
+import json, sys, urllib.request
+repo = sys.argv[1]
+req = urllib.request.Request(
+    f"https://api.github.com/repos/{repo}/releases/latest",
+    headers={"User-Agent": "dotfiles-setup", "Accept": "application/vnd.github+json"},
+)
+with urllib.request.urlopen(req, timeout=30) as resp:
+    print(json.load(resp)["tag_name"])
+PY
+    )" || true
+  fi
+  if [[ -z "${tag}" ]]; then
+    [[ -n "${fallback}" ]] || die "could not resolve latest release for ${repo}"
+    warn "GitHub API unavailable — using pinned ${repo}@${fallback}"
+    tag="${fallback}"
+  fi
+  printf '%s' "${tag}"
+}
+
+strip_v() {
+  local t="$1"
+  printf '%s' "${t#v}"
+}
+
+install_symlink() {
+  local target="$1" link="$2"
+  ln -sfn "${target}" "${link}"
+  log "Linked ${link} → ${target}"
+}
+
+# Extract a single-binary tarball (tmux, or find named bin inside).
+install_github_tarball_bin() {
+  # $1=cmd  $2=url  $3=optional path-to-bin-inside-extract (default: find $cmd)
+  local cmd="$1" url="$2" inner="${3:-}"
+  local archive="${download_cache}/${cmd}-$(cpu_arch).tar.gz"
+  local stage="${download_cache}/${cmd}-extract"
+
+  download_file "${url}" "${archive}"
+  rm -rf "${stage}"
+  mkdir -p "${stage}"
+  tar -xzf "${archive}" -C "${stage}"
+
+  local src=""
+  if [[ -n "${inner}" && -f "${stage}/${inner}" ]]; then
+    src="${stage}/${inner}"
+  else
+    src="$(find "${stage}" -type f -name "${cmd}" | head -n1 || true)"
+  fi
+  [[ -n "${src}" && -f "${src}" ]] || die "could not find ${cmd} inside ${url}"
+
+  install -m 755 "${src}" "${local_bin}/${cmd}"
+  # Drop macOS quarantine if present (curl usually avoids it; browser downloads don't)
+  if have_cmd xattr; then
+    xattr -d com.apple.quarantine "${local_bin}/${cmd}" 2>/dev/null || true
+  fi
+  log "Installed ${local_bin}/${cmd}"
+  rm -rf "${stage}"
+}
+
+install_nvim_macos() {
+  if local_bin_ready nvim; then
+    log "nvim: ${local_bin}/nvim already present"
+    return 0
+  fi
+  local arch
+  arch="$(cpu_arch)"
+  local asset="nvim-macos-${arch}.tar.gz"
+  local url="https://github.com/neovim/neovim/releases/download/stable/${asset}"
+  local archive="${download_cache}/${asset}"
+  local stage="${download_cache}/nvim-extract"
+
+  download_file "${url}" "${archive}"
+  if have_cmd xattr; then
+    xattr -c "${archive}" 2>/dev/null || true
+  fi
+  rm -rf "${stage}"
+  mkdir -p "${stage}"
+  tar -xzf "${archive}" -C "${stage}"
+
+  local extracted
+  extracted="$(find "${stage}" -maxdepth 1 -type d -name 'nvim-macos-*' | head -n1 || true)"
+  [[ -n "${extracted}" ]] || die "unexpected neovim archive layout"
+  [[ -x "${extracted}/bin/nvim" ]] || die "nvim binary missing from archive"
+
+  rm -rf "${local_opt}/nvim"
+  mkdir -p "${local_opt}"
+  mv "${extracted}" "${local_opt}/nvim"
+  install_symlink "${local_opt}/nvim/bin/nvim" "${local_bin}/nvim"
+  rm -rf "${stage}"
+}
+
+install_tmux_macos() {
+  if local_bin_ready tmux; then
+    log "tmux: ${local_bin}/tmux already present"
+    return 0
+  fi
+  local tag ver arch
+  tag="$(github_latest_tag tmux/tmux-builds v3.8)"
+  ver="$(strip_v "${tag}")"
+  arch="$(cpu_arch)"
+  local url="https://github.com/tmux/tmux-builds/releases/download/${tag}/tmux-${ver}-macos-${arch}.tar.gz"
+  install_github_tarball_bin tmux "${url}"
+}
+
+install_ripgrep_macos() {
+  if local_bin_ready rg; then
+    log "rg: ${local_bin}/rg already present"
+    return 0
+  fi
+  local tag ver arch
+  tag="$(github_latest_tag BurntSushi/ripgrep 16.0.0)"
+  ver="$(strip_v "${tag}")"
+  arch="$(rust_arch)"
+  local url="https://github.com/BurntSushi/ripgrep/releases/download/${tag}/ripgrep-${ver}-${arch}-apple-darwin.tar.gz"
+  install_github_tarball_bin rg "${url}"
+}
+
+install_fd_macos() {
+  if local_bin_ready fd; then
+    log "fd: ${local_bin}/fd already present"
+    return 0
+  fi
+  local tag ver arch
+  tag="$(github_latest_tag sharkdp/fd v10.5.2)"
+  # fd tags are vX.Y.Z; asset keeps the v prefix on the dirname
+  ver="$(strip_v "${tag}")"
+  arch="$(rust_arch)"
+  local url="https://github.com/sharkdp/fd/releases/download/${tag}/fd-v${ver}-${arch}-apple-darwin.tar.gz"
+  install_github_tarball_bin fd "${url}"
+}
+
+require_macos_system_tools() {
+  local missing=0
+  local cmd
+  for cmd in git curl python3 zsh; do
+    if have_cmd "${cmd}"; then
+      log "system: ${cmd} → $(command -v "${cmd}")"
+    else
+      warn "missing ${cmd} — install Xcode Command Line Tools: xcode-select --install"
+      missing=1
+    fi
+  done
+  [[ "${missing}" -eq 0 ]] || die "macOS base tools missing (git/curl/python3/zsh)"
+}
+
+# ---------------------------------------------------------------------------
 # Phase: packages
 # ---------------------------------------------------------------------------
 phase_packages() {
@@ -128,15 +324,13 @@ phase_packages() {
 
   case "${os}" in
     macos)
-      have_cmd brew || die "Homebrew not found — https://brew.sh  (or skip with links-only)"
-      local pkg
-      for pkg in tmux neovim ripgrep fd git curl python3; do
-        if brew list "${pkg}" >/dev/null 2>&1; then
-          log "brew: ${pkg} already installed"
-        else
-          brew install "${pkg}"
-        fi
-      done
+      ensure_local_dirs
+      require_macos_system_tools
+      install_nvim_macos
+      install_tmux_macos
+      install_ripgrep_macos
+      install_fd_macos
+      log "User-local tools in ${local_bin} (override with FORCE_PACKAGES=1 to re-download)"
       ;;
     alma|linux)
       local -a pkgs=(tmux neovim zsh git ripgrep curl python3 python3-pip)
@@ -411,6 +605,10 @@ OS="$(detect_os)"
 log "OS family: ${OS}"
 log "Repo: ${dir}"
 
+# Prefer user-local bins for this process (macOS installs land here).
+mkdir -p "${local_bin}"
+export PATH="${local_bin}:${PATH}"
+
 # Order: packages → ai → links → keys → nvim
 [[ "${DO_PACKAGES}" -eq 1 ]] && phase_packages "${OS}"
 [[ "${DO_AI}" -eq 1 ]]       && phase_ai
@@ -421,8 +619,15 @@ log "Repo: ${dir}"
 nudge_shell
 
 log "Done."
-[[ "${DO_LINKS}" -eq 1 ]] && log "Reload shell: exec zsh   |  local overrides: ~/.zshrc.local"
-[[ "${DO_KEYS}" -eq 1 ]] && log "Keys file: ${secrets_file} — refresh with ./setup.sh --keys"
-[[ "${DO_AI}" -eq 1 ]] && log "Try: grok | agent | aider --model xai/grok-4"
-[[ "${DO_NVIM}" -eq 0 && "${DO_LINKS}" -eq 1 && "${DO_AI}" -eq 0 ]] && \
+if [[ "${DO_LINKS}" -eq 1 ]]; then
+  log "Reload shell: exec zsh   |  local overrides: ~/.zshrc.local"
+fi
+if [[ "${DO_KEYS}" -eq 1 ]]; then
+  log "Keys file: ${secrets_file} — refresh with ./setup.sh --keys"
+fi
+if [[ "${DO_AI}" -eq 1 ]]; then
+  log "Try: grok | agent | aider --model xai/grok-4"
+fi
+if [[ "${DO_NVIM}" -eq 0 && "${DO_LINKS}" -eq 1 && "${DO_AI}" -eq 0 ]]; then
   log "Next: ./setup.sh --ai && ./setup.sh --keys && ./setup.sh --nvim"
+fi

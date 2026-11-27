@@ -13,6 +13,9 @@ esac
 # ---------------------------------------------------------------------------
 # PATH + secrets (before interactive gate so scripts/subshells can use them)
 # ---------------------------------------------------------------------------
+# User-local first (dotfiles --packages, pip --user, Cursor agent, etc.).
+# Optional Homebrew is loaded after, then user-local is re-prepended so a
+# shared brew prefix never shadows per-user installs on multi-user Macs.
 [[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
 [[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
 [[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
@@ -22,6 +25,10 @@ if [[ -x /opt/homebrew/bin/brew ]]; then
 elif [[ -x /usr/local/bin/brew ]]; then
   eval "$(/usr/local/bin/brew shellenv)"
 fi
+
+[[ -d "$HOME/bin" ]] && path=("$HOME/bin" $path)
+[[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
+[[ -d "$HOME/.grok/bin" ]] && path=("$HOME/.grok/bin" $path)
 
 typeset -U path
 export PATH

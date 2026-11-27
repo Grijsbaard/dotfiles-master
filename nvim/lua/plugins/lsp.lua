@@ -1,5 +1,6 @@
--- LSP + Mason replace deoplete / deoplete-jedi
--- Works with mason-lspconfig v1 and v2 (Alma may ship older Neovim).
+-- LSP + Mason (replaces deoplete / deoplete-jedi)
+-- Nvim 0.11+: vim.lsp.config / vim.lsp.enable (no require('lspconfig') framework)
+-- Older Nvim (e.g. some Alma packages): fall back to legacy lspconfig.setup
 
 return {
   {
@@ -24,19 +25,23 @@ return {
         capabilities = cmp_lsp.default_capabilities(capabilities)
       end
 
-      local on_attach = function(_, bufnr)
-        local map = function(mode, lhs, rhs, desc)
-          vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, desc = desc })
-        end
-        map("n", "gd", vim.lsp.buf.definition, "LSP definition")
-        map("n", "gD", vim.lsp.buf.declaration, "LSP declaration")
-        map("n", "gr", vim.lsp.buf.references, "LSP references")
-        map("n", "K", vim.lsp.buf.hover, "LSP hover")
-        map("n", "<leader>rn", vim.lsp.buf.rename, "LSP rename")
-        map("n", "<leader>ca", vim.lsp.buf.code_action, "LSP code action")
-        map("n", "[d", vim.diagnostic.goto_prev, "Prev diagnostic")
-        map("n", "]d", vim.diagnostic.goto_next, "Next diagnostic")
-      end
+      vim.api.nvim_create_autocmd("LspAttach", {
+        group = vim.api.nvim_create_augroup("dotfiles_lsp", { clear = true }),
+        callback = function(ev)
+          local bufnr = ev.buf
+          local map = function(mode, lhs, rhs, desc)
+            vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, desc = desc })
+          end
+          map("n", "gd", vim.lsp.buf.definition, "LSP definition")
+          map("n", "gD", vim.lsp.buf.declaration, "LSP declaration")
+          map("n", "gr", vim.lsp.buf.references, "LSP references")
+          map("n", "K", vim.lsp.buf.hover, "LSP hover")
+          map("n", "<leader>rn", vim.lsp.buf.rename, "LSP rename")
+          map("n", "<leader>ca", vim.lsp.buf.code_action, "LSP code action")
+          map("n", "[d", vim.diagnostic.goto_prev, "Prev diagnostic")
+          map("n", "]d", vim.diagnostic.goto_next, "Next diagnostic")
+        end,
+      })
 
       local servers = {
         pyright = {},
@@ -55,11 +60,20 @@ return {
         ensure_installed = vim.tbl_keys(servers),
       })
 
-      local lspconfig = require("lspconfig")
-      for name, opts in pairs(servers) do
-        opts.capabilities = capabilities
-        opts.on_attach = on_attach
-        lspconfig[name].setup(opts)
+      if vim.lsp.config then
+        -- Nvim 0.11+ / current nvim-lspconfig
+        for name, opts in pairs(servers) do
+          opts.capabilities = capabilities
+          vim.lsp.config(name, opts)
+          vim.lsp.enable(name)
+        end
+      else
+        -- Legacy framework (Nvim < 0.11)
+        local lspconfig = require("lspconfig")
+        for name, opts in pairs(servers) do
+          opts.capabilities = capabilities
+          lspconfig[name].setup(opts)
+        end
       end
     end,
   },
